@@ -2,6 +2,7 @@ package com.sonoou.movies
 
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
@@ -9,6 +10,7 @@ import android.view.OrientationEventListener
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -38,6 +40,27 @@ class MainActivity : FlutterActivity() {
 
     private var orientationEventListener: OrientationEventListener? = null
     private var lastPhysicalBucket = -1
+    private var immersiveActive = true
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val params = window.attributes
+            params.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            window.attributes = params
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && immersiveActive) {
+            enableImmersiveMode()
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -259,6 +282,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun enableImmersiveMode() {
+        immersiveActive = true
         runOnUiThread {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -292,6 +316,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun disableImmersiveMode() {
+        immersiveActive = false
         runOnUiThread {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

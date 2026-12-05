@@ -22,6 +22,8 @@
 14. [Android Immersive Sticky Mode & HTML5 Video Fullscreen](#14-android-immersive-sticky-mode--html5-video-fullscreen)
 15. [URL Parameter Sanitization & Privacy Shield](#15-url-parameter-sanitization--privacy-shield)
 16. [Comprehensive Settings & Customization](#16-comprehensive-settings--customization)
+17. [In-App GitHub Releases Update Checker](#17-in-app-github-releases-update-checker)
+18. [Stock ROM Display Cutout & Viewport Hardening](#18-stock-rom-display-cutout--viewport-hardening)
 
 ---
 
@@ -33,7 +35,8 @@
 ### 2. Dynamic Remote Allowlist Sync (Zero UI Lag)
 - **Background Isolate Parsing**: Allowlist definitions are fetched from the remote GitHub endpoint (`allowlist.txt`) and parsed in an independent background Dart Isolate thread using Flutter's `compute()` API.
 - **Zero Frame Drops**: Parsing, line splitting, sanitization, and deduplication run off the UI thread, ensuring continuous 120 FPS animations without jitter or freezing.
-- **Startup Auto-Sync**: Automatically checks for remote allowlist additions on launch.
+- **Zero-Cache Commit-SHA Resolution**: Resolves the live `main` commit SHA (`git-upload-pack` / `commits/main.atom`) with `no-cache` headers and fetches that immutable commit's `allowlist.txt` so CDN caches never return stale domains.
+- **Startup Auto-Sync & Forced Refresh**: Automatically checks on launch and supports forced manual refresh in the dropdown even if an earlier request is in-flight.
 
 ### 3. Local Caching & Instant Offline Availability
 - **Offline Persistence**: Domains are persisted in `SharedPreferences`.
@@ -107,3 +110,14 @@
 - **UI Element Scaling**: Independently customize button sizes (30dp - 70dp) and opacity (0% - 100%) for the Menu button, Volume button, Volume slider, and Rotation button.
 - **JavaScript Toggle**: Enable/disable JavaScript execution globally.
 - **Ad Blocker Master Switch**: Turn blocking engine on or off for benchmarking.
+
+### 17. In-App GitHub Releases Update Checker
+- **Silent Startup Check**: Checks `https://api.github.com/repos/sonoou/movies_store/releases/latest` once after the first frame (`10s` timeout, fails silently on offline/network errors).
+- **APK Asset Resolution**: Automatically picks the first `.apk` release asset's `browser_download_url` (falling back to `html_url`).
+- **Numeric Semver Comparison**: Strips leading `v` from `tag_name` and compares `major.minor.patch` numerically against `PackageInfo.version`.
+- **Non-Dismissible Update Prompt**: Shows latest version, current version, and release notes with `"Use current version"` and `"Update"` (opens externally via `LaunchMode.externalApplication`).
+
+### 18. Stock ROM Display Cutout & Viewport Hardening
+- **Notch & Cutout Fullscreen**: Configures `android:windowLayoutInDisplayCutoutMode="shortEdges"` in `values-v28` / `values-night-v28` and sets `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` (API 30+) / `SHORT_EDGES` (API 28–29) in `MainActivity.onCreate`.
+- **Aspect Ratio & Edge-to-Edge**: Declares `android.max_aspect_ratio` `2.4` in `AndroidManifest.xml`, sets `SafeArea(top: false, bottom: false, left: false, right: false)`, and re-applies immersive mode in `onWindowFocusChanged`.
+- **Mobile Viewport & Font Scale Lock**: Keeps `setUseWideViewPort(true)` and `setTextZoom(100)` across mobile and desktop modes, paired with a realistic mobile Chrome User-Agent (`Pixel 7`), preventing desktop overflow on MIUI, ColorOS, and OneUI ROMs.

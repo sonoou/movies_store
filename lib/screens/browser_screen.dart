@@ -13,6 +13,7 @@ import '../models/browser_config.dart';
 import '../models/browser_settings.dart';
 import '../services/native_adblock_bridge.dart';
 import '../services/allowlist_service.dart';
+import '../services/update_service.dart';
 import '../utils/url_utils.dart';
 import '../widgets/custom_toolbar.dart';
 import '../widgets/bottom_status_bar.dart';
@@ -91,6 +92,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
     // Start with system bars hidden on app launch (Immersive Sticky Mode)
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     NativeAdblockBridge.enableImmersiveMode();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      UpdateService.checkForUpdate(context);
+    });
   }
 
   @override
@@ -551,6 +556,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
         body: SafeArea(
           top: false,
           bottom: false,
+          left: false,
+          right: false,
           child: Stack(
             children: [
               // 1. Main WebView Container

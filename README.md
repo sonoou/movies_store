@@ -16,15 +16,15 @@ Traditional mobile browsers suffer from aggressive pop-under ads, unwanted new t
 
 ---
 
-## 📦 Releases & Downloads (v1.0.0)
+## 📦 Releases & Downloads (v1.1.0)
 
 Pre-built standalone Android release APKs are available in the [`releases/`](./releases/) directory:
 
 | Package | Target Architecture | Direct Download Link | Size |
 |:---|:---|:---:|:---:|
-| **ARM64 (v8a)** | **All modern Android smartphones** (99% of devices) | [⬇️ Download ARM64 APK](./releases/app-arm64-v8a-release.apk?raw=true) | ~19 MB |
-| **ARMv7 (32-bit)** | Older Android devices | [⬇️ Download ARMv7 APK](./releases/app-armeabi-v7a-release.apk?raw=true) | ~16.5 MB |
-| **x86_64** | Android Emulators / x86 Architecture | [⬇️ Download x86_64 APK](./releases/app-x86_64-release.apk?raw=true) | ~20.5 MB |
+| **ARM64 (v8a)** | **All modern Android smartphones** (99% of devices) | [⬇️ Download ARM64 APK](./releases/app-arm64-v8a-release.apk?raw=true) | 19.1 MB |
+| **ARMv7 (32-bit)** | Older Android devices | [⬇️ Download ARMv7 APK](./releases/app-armeabi-v7a-release.apk?raw=true) | 16.5 MB |
+| **x86_64** | Android Emulators / x86 Architecture | [⬇️ Download x86_64 APK](./releases/app-x86_64-release.apk?raw=true) | 20.5 MB |
 
 For full checksums, SHA-256 verification, and installation steps, see [`releases/README.md`](./releases/README.md).
 
@@ -36,10 +36,14 @@ For full checksums, SHA-256 verification, and installation steps, see [`releases
 
 ### 🎬 Curated Movie & Series Allowlist
 - **Strict Domain Protection**: Only authorized movie and web series platforms from the allowlist are permitted to load.
-- **Dynamic Remote Allowlist Sync**: Automatically fetches and syncs the latest movie & series domains from GitHub (`allowlist.txt`) in an independent background Dart Isolate thread (0% UI freeze/lag).
+- **Zero-Cache Remote Allowlist Sync**: Resolves the live `main` commit SHA before fetching `allowlist.txt` in an independent background Dart Isolate thread (0% UI freeze/lag), bypassing CDN branch caches so updates appear immediately.
 - **Offline Caching & Fallback**: Stores allowed domains locally with `SharedPreferences`, loading instantly upon startup even when offline.
 - **In-Dropdown Allowlist Refresh**: Quick one-tap "Refresh Allowlist" action directly inside the domain picker with visual sync status indicators.
 - **Navigation Lockdown**: Any attempt by a webpage or script to redirect outside the curated allowlist is blocked instantly.
+
+### 🔔 In-App GitHub Releases Update Checker
+- Checks `releases/latest` once on startup using `package_info_plus` and numeric `major.minor.patch` comparison.
+- Displays a non-dismissible update dialog with version details and release notes, opening the `.apk` download URL externally via `url_launcher`.
 
 ### 🛑 Dual-Layer Native Ad & Tracker Blocking
 - **Network & Host Matching**: Blocks known ad exchanges, pop-under networks, telemetry, and tracking scripts (e.g. DoubleClick, Google AdServices, PopAds, PropellerAds, ExoClick, Adsterra, etc.).
@@ -75,8 +79,10 @@ For full checksums, SHA-256 verification, and installation steps, see [`releases
 - Hardware accelerometer orientation listener (`OrientationEventListener`) detects physical tilt across 4 directions (0°, 90°, 180°, 270°).
 - Offers direct auto-rotation or a temporary 5-second animated floating rotate button to prevent accidental orientation changes.
 
-### 📱 Full Immersive Mode
-- Runs in Android Immersive Sticky mode (`WindowInsetsController`).
+### 📱 Full Immersive Mode & Display Cutout Support
+- Runs in Android Immersive Sticky mode (`WindowInsetsController`) and re-applies immersive mode on window focus changes (`onWindowFocusChanged`).
+- Supports edge-to-edge display cutout rendering (`shortEdges` / `ALWAYS`) and `android.max_aspect_ratio` `2.4` across MIUI, ColorOS, OneUI, and AOSP ROMs.
+- Enforces mobile viewport scaling (`setUseWideViewPort(true)`), `setTextZoom(100)`, and a realistic mobile Chrome User-Agent to prevent desktop overflow on stock Android ROMs.
 - Auto-hides top and bottom bars during video playback or after configurable delays (3s, 5s, 8s, 10s).
 - Listens to HTML5 video `fullscreenchange` events via an injected JavaScript bridge.
 
@@ -111,7 +117,8 @@ Native Android / Kotlin (Core Engine)
   - `provider`: State management
   - `shared_preferences`: Persistent configuration storage
   - `connectivity_plus`: Real-time network connectivity monitoring
-  - `url_launcher`: Controlled external intent execution
+  - `url_launcher`: Controlled external intent execution and update downloads
+  - `package_info_plus`: Runtime app version inspection for GitHub Releases update checks
 
 ---
 
@@ -130,7 +137,8 @@ Secure_Browser/
 │   ├── services/
 │   │   ├── native_adblock_bridge.dart     # MethodChannel bridge to Kotlin engine
 │   │   ├── allowlist_service.dart         # Allowlist domain verification
-│   │   └── ad_blocker_service.dart        # Dart URL & pattern matcher
+│   │   ├── ad_blocker_service.dart        # Dart URL & pattern matcher
+│   │   └── update_service.dart              # GitHub Releases in-app update checker
 │   ├── utils/
 │   │   └── url_utils.dart                 # URL cleaning & tracking parameter stripper
 │   └── widgets/
