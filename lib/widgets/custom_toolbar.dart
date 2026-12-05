@@ -113,10 +113,10 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
                             ],
                           ),
                           backgroundColor: BrowserConfig.primaryColor,
-                          duration: Duration(seconds: 2),
+                          duration: Duration(seconds: 10),
                         ),
                       );
-                      final success = await settings.fetchRemoteAllowlist();
+                      final success = await settings.fetchRemoteAllowlist(force: true);
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).hideCurrentSnackBar();
                         ScaffoldMessenger.of(context).showSnackBar(

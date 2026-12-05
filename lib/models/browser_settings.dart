@@ -11,17 +11,15 @@ import '../services/native_adblock_bridge.dart';
 /// Independent background isolate parser: guarantees 0% UI lag or frame drops
 List<String> _parseAllowlistInBackground(String rawContent) {
   final List<String> list = [];
-  final lines = rawContent.split('\n');
+  final lines = rawContent.replaceFirst('\uFEFF', '').split(RegExp(r'\r?\n'));
   for (final rawLine in lines) {
-    String line = rawLine.trim();
+    String line = rawLine.trim().toLowerCase();
     if (line.isEmpty || line.startsWith('#')) continue;
-    if (line.startsWith('http://') || line.startsWith('https://')) {
-      line = line.replaceFirst(RegExp(r'^https?:\/\/'), '');
-    }
-    if (line.endsWith('/')) {
+    line = line.replaceFirst(RegExp(r'^https?://'), '');
+    while (line.endsWith('/')) {
       line = line.substring(0, line.length - 1);
     }
-    line = line.trim().toLowerCase();
+    line = line.trim();
     if (line.isNotEmpty && !list.contains(line)) {
       list.add(line);
     }
@@ -94,8 +92,16 @@ class BrowserSettings extends ChangeNotifier {
     'externalIntents': 0,
   };
 
+  static const Map<String, String> _noCacheHeaders = {
+    'Cache-Control': 'no-cache, no-store, max-age=0, must-revalidate',
+    'Pragma': 'no-cache',
+    'Expires': '0',
+  };
+
   final Map<String, bool> _perSiteAdAllowedMap = {};
   bool _isFetchingAllowlist = false;
+  int _allowlistFetchId = 0;
+  Future<bool>? _activeAllowlistFetch;
 
   bool get javaScriptEnabled => _javaScriptEnabled;
   bool get adBlockerEnabled => _adBlockerEnabled;
@@ -161,8 +167,10 @@ class BrowserSettings extends ChangeNotifier {
   Map<String, int> get blockedStats => Map.unmodifiable(_blockedStats);
   int get adCount => _blockedStats['ads']! + _blockedStats['popups']! + _blockedStats['redirects']!;
 
-  BrowserSettings() {
-    _loadSettings();
+  BrowserSettings({bool loadOnInit = true}) {
+    if (loadOnInit) {
+      _loadSettings();
+    }
   }
 
   Future<void> _loadSettings() async {
@@ -221,37 +229,121 @@ class BrowserSettings extends ChangeNotifier {
     }
   }
 
-  /// Fetches the latest remote allowlist on an independent isolate with 0% UI lag/freeze
-  Future<bool> fetchRemoteAllowlist() async {
-    if (_isFetchingAllowlist) return false;
+  /// Fetches the latest remote allowlist on an independent isolate with 0% UI lag/freeze.
+  /// Resolves the live main commit SHA first so CDN branch caches cannot return stale lists.
+  Future<bool> fetchRemoteAllowlist({bool force = false, http.Client? client}) async {
+    if (!force && _activeAllowlistFetch != null) {
+      return await _activeAllowlistFetch!;
+    }
+
+    final int fetchId = ++_allowlistFetchId;
     _isFetchingAllowlist = true;
     notifyListeners();
 
-    try {
-      final response = await http
-          .get(Uri.parse(BrowserConfig.remoteAllowlistUrl))
-          .timeout(const Duration(seconds: 12));
+    final Future<bool> fetchFuture = _performRemoteAllowlistFetch(fetchId, client: client);
+    _activeAllowlistFetch = fetchFuture;
+    return await fetchFuture;
+  }
 
-      if (response.statusCode == 200 && response.body.trim().isNotEmpty) {
-        // Parse on independent background isolate thread: guarantees 0 UI freeze
-        final List<String> fetched = await compute(_parseAllowlistInBackground, response.body);
-        if (fetched.isNotEmpty) {
-          _allowedDomains = fetched;
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setStringList(_keyAllowedDomains, _allowedDomains);
-          await NativeAdblockBridge.updateWhitelist(_allowedDomains);
-          _isFetchingAllowlist = false;
-          notifyListeners();
-          return true;
-        }
+  Future<bool> _performRemoteAllowlistFetch(int fetchId, {http.Client? client}) async {
+    final http.Client activeClient = client ?? http.Client();
+    final String cacheBuster = DateTime.now().millisecondsSinceEpoch.toString();
+
+    try {
+      final String? rawBody = await _fetchAllowlistBodyUncached(activeClient, cacheBuster);
+      if (rawBody == null || rawBody.trim().isEmpty) {
+        return false;
       }
+
+      // Parse on independent background isolate thread: guarantees 0 UI freeze
+      final List<String> fetched = await compute(_parseAllowlistInBackground, rawBody);
+      if (fetched.isEmpty || fetchId != _allowlistFetchId) {
+        return false;
+      }
+
+      _allowedDomains = fetched;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_keyAllowedDomains, _allowedDomains);
+      await NativeAdblockBridge.updateWhitelist(_allowedDomains);
+      return true;
     } catch (e) {
       debugPrint('Error fetching remote allowlist: $e');
+      return false;
     } finally {
-      _isFetchingAllowlist = false;
-      notifyListeners();
+      if (client == null) {
+        activeClient.close();
+      }
+      if (fetchId == _allowlistFetchId) {
+        _isFetchingAllowlist = false;
+        _activeAllowlistFetch = null;
+        notifyListeners();
+      }
     }
-    return false;
+  }
+
+  /// Resolves the current HEAD commit SHA of `main` using uncached GitHub endpoints.
+  Future<String?> _resolveLatestMainCommitSha(http.Client client, String cacheBuster) async {
+    final List<({Uri uri, RegExp pattern})> shaSources = [
+      (
+        uri: Uri.parse(BrowserConfig.remoteGitRefsUrl),
+        pattern: RegExp(r'([0-9a-f]{40})\s+refs/heads/main(?=\r|\n|$)', multiLine: true),
+      ),
+      (
+        uri: Uri.parse('${BrowserConfig.remoteCommitsAtomUrl}?_=$cacheBuster'),
+        pattern: RegExp(r'Grit::Commit/([0-9a-f]{40})'),
+      ),
+    ];
+
+    for (final source in shaSources) {
+      try {
+        final response = await client
+            .get(source.uri, headers: _noCacheHeaders)
+            .timeout(const Duration(seconds: 6));
+        if (response.statusCode == 200) {
+          final match = source.pattern.firstMatch(response.body);
+          if (match != null) return match.group(1);
+        }
+      } catch (e) {
+        debugPrint('Error resolving main commit SHA from ${source.uri.path}: $e');
+      }
+    }
+    return null;
+  }
+
+  /// Fetches allowlist.txt bypassing CDN and proxy caches by pinning to the live commit SHA.
+  Future<String?> _fetchAllowlistBodyUncached(http.Client client, String cacheBuster) async {
+    final String? commitSha = await _resolveLatestMainCommitSha(client, cacheBuster);
+
+    final List<({Uri uri, Map<String, String> headers})> candidates = [
+      if (commitSha != null)
+        (
+          uri: Uri.parse('${BrowserConfig.remoteRawCommitBaseUrl}/$commitSha/allowlist.txt?_=$cacheBuster'),
+          headers: _noCacheHeaders,
+        ),
+      (
+        uri: Uri.parse('${BrowserConfig.remoteApiAllowlistUrl}&_=$cacheBuster'),
+        headers: {..._noCacheHeaders, 'Accept': 'application/vnd.github.raw+json'},
+      ),
+      (
+        uri: Uri.parse('${BrowserConfig.remoteAllowlistUrl}?_=$cacheBuster'),
+        headers: _noCacheHeaders,
+      ),
+    ];
+
+    for (final candidate in candidates) {
+      try {
+        final response = await client
+            .get(candidate.uri, headers: candidate.headers)
+            .timeout(const Duration(seconds: 10));
+        if (response.statusCode == 200) {
+          final String body = utf8.decode(response.bodyBytes, allowMalformed: true);
+          if (body.trim().isNotEmpty) return body;
+        }
+      } catch (e) {
+        debugPrint('Error fetching allowlist from ${candidate.uri.host}: $e');
+      }
+    }
+    return null;
   }
 
   int getDomainVisitCount(String domain) {

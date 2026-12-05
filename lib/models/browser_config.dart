@@ -15,6 +15,14 @@ class BrowserConfig {
   static const String defaultHomepage = 'https://onlyflix.to/';
   static const String remoteAllowlistUrl =
       'https://raw.githubusercontent.com/sonoou/movies_store/refs/heads/main/allowlist.txt';
+  static const String remoteRawCommitBaseUrl =
+      'https://raw.githubusercontent.com/sonoou/movies_store';
+  static const String remoteGitRefsUrl =
+      'https://github.com/sonoou/movies_store.git/info/refs?service=git-upload-pack';
+  static const String remoteCommitsAtomUrl =
+      'https://github.com/sonoou/movies_store/commits/main.atom';
+  static const String remoteApiAllowlistUrl =
+      'https://api.github.com/repos/sonoou/movies_store/contents/allowlist.txt?ref=main';
 
   // Allowlist domains extracted from list
   static const List<String> defaultAllowlist = [
