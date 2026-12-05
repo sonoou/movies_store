@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,7 +43,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   static const String _desktopUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
   static const String _mobileUserAgent =
-      'Mozilla/5.0 (Linux; Android 13; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+      'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
   bool _lastDesktopMode = false;
 
   // Bars hidden by default on app open as requested
@@ -400,7 +401,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
             }
           },
           onWebResourceError: (WebResourceError error) {
-            debugPrint('WebResourceError: ${error.description}');
+            debugPrint(
+              'WebResourceError (${error.errorCode}): ${error.description}'
+              '${error.url != null ? ' [url: ${error.url}]' : ''}',
+            );
           },
           onNavigationRequest: (NavigationRequest request) async {
             final currentSettings = Provider.of<BrowserSettings>(context, listen: false);
@@ -409,6 +413,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
             // 1. First verify allowlist system
             bool isAllowedByDomain = AllowlistService.isUrlAllowed(targetUrl, currentSettings.allowedDomains);
             if (!isAllowedByDomain) {
+              debugPrint('BLOCKED by allowlist: $targetUrl (mainFrame: ${request.isMainFrame})');
               currentSettings.incrementAdCount();
               return NavigationDecision.prevent;
             }
@@ -423,6 +428,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
             await currentSettings.syncStatsFromNative();
 
             if (decision['allowed'] == false) {
+              debugPrint('BLOCKED by native engine: $targetUrl');
               return NavigationDecision.prevent;
             }
 
@@ -439,9 +445,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
       );
 
     if (_webViewController.platform is AndroidWebViewController) {
+      if (kDebugMode) {
+        AndroidWebViewController.enableDebugging(true);
+      }
       final androidController = _webViewController.platform as AndroidWebViewController;
       androidController.setMediaPlaybackRequiresUserGesture(false);
-      androidController.setUseWideViewPort(settings.desktopMode);
+      androidController.setUseWideViewPort(true);
+      androidController.setTextZoom(100);
     }
 
     _webViewController.loadRequest(Uri.parse(_currentUrl));
@@ -529,10 +539,6 @@ class _BrowserScreenState extends State<BrowserScreen> {
       _webViewController.setUserAgent(
         settings.desktopMode ? _desktopUserAgent : _mobileUserAgent,
       );
-      if (_webViewController.platform is AndroidWebViewController) {
-        final androidController = _webViewController.platform as AndroidWebViewController;
-        androidController.setUseWideViewPort(settings.desktopMode);
-      }
       _webViewController.reload();
     }
 
