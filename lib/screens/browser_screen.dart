@@ -25,7 +25,7 @@ class BrowserScreen extends StatefulWidget {
   State<BrowserScreen> createState() => _BrowserScreenState();
 }
 
-class _BrowserScreenState extends State<BrowserScreen> {
+class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserver {
   static const String _keyFabX = 'fab_position_x';
   static const String _keyFabY = 'fab_position_y';
   static const String _keyVolFabX = 'vol_fab_position_x';
@@ -82,6 +82,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initConnectivity();
     _initWebViewController();
     _loadFabPosition();
@@ -99,7 +100,15 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      Provider.of<BrowserSettings>(context, listen: false).refreshDeviceAdminStatus();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _internalRotationTimer?.cancel();
     _volumeSliderTimer?.cancel();
     _fabPosNotifier.dispose();
@@ -1052,10 +1061,23 @@ class _BrowserScreenState extends State<BrowserScreen> {
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            const Icon(
-                                              Icons.hourglass_top,
-                                              size: 10,
-                                              color: BrowserConfig.accentColor,
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(
+                                                  Icons.hourglass_top,
+                                                  size: 10,
+                                                  color: BrowserConfig.accentColor,
+                                                ),
+                                                if (settings.lockPhoneOnKill && settings.isDeviceAdminActive) ...[
+                                                  const SizedBox(width: 2),
+                                                  const Icon(
+                                                    Icons.lock,
+                                                    size: 9,
+                                                    color: BrowserConfig.accentColor,
+                                                  ),
+                                                ],
+                                              ],
                                             ),
                                             const SizedBox(height: 1),
                                             Text(
@@ -1119,9 +1141,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'App will automatically close when timer ends',
-                    style: TextStyle(color: Colors.white60, fontSize: 12),
+                  Text(
+                    liveSettings.lockPhoneOnKill && liveSettings.isDeviceAdminActive
+                        ? 'App will close & lock your phone when timer ends'
+                        : 'App will automatically close when timer ends',
+                    style: const TextStyle(color: Colors.white60, fontSize: 12),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 12),
@@ -1165,6 +1189,41 @@ class _BrowserScreenState extends State<BrowserScreen> {
                         child: const Text('+15 min', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Divider(color: Colors.white10, height: 1),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    activeTrackColor: BrowserConfig.accentColor,
+                    secondary: Icon(
+                      Icons.screen_lock_portrait,
+                      size: 20,
+                      color: liveSettings.lockPhoneOnKill && liveSettings.isDeviceAdminActive
+                          ? BrowserConfig.accentColor
+                          : Colors.white54,
+                    ),
+                    title: const Text(
+                      'Lock Phone on App Kill',
+                      style: TextStyle(
+                        color: BrowserConfig.textColor,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    value: liveSettings.lockPhoneOnKill && liveSettings.isDeviceAdminActive,
+                    onChanged: (val) async {
+                      final bool ok = await liveSettings.toggleLockPhoneOnKill(val);
+                      if (val && !ok && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Device Admin permission is required to lock phone on kill'),
+                            backgroundColor: BrowserConfig.errorColor,
+                            duration: Duration(seconds: 3),
+                          ),
+                        );
+                      }
+                    },
                   ),
                 ],
               ),

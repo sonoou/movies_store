@@ -335,6 +335,20 @@ class SettingsScreen extends StatelessWidget {
                                   letterSpacing: 1.2,
                                 ),
                               ),
+                              if (settings.lockPhoneOnKill && settings.isDeviceAdminActive)
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 2),
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.lock, size: 12, color: BrowserConfig.accentColor),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'Will lock phone on close',
+                                        style: TextStyle(color: BrowserConfig.accentColor, fontSize: 11),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -432,7 +446,52 @@ class SettingsScreen extends StatelessWidget {
                     ],
                   ),
 
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 14),
+                  const Divider(color: Colors.white10, height: 1),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeTrackColor: BrowserConfig.accentColor,
+                    secondary: Icon(
+                      Icons.screen_lock_portrait,
+                      color: settings.lockPhoneOnKill && settings.isDeviceAdminActive
+                          ? BrowserConfig.accentColor
+                          : Colors.white54,
+                    ),
+                    title: const Text(
+                      'Lock Phone on App Kill',
+                      style: TextStyle(
+                        color: BrowserConfig.textColor,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                    ),
+                    subtitle: Text(
+                      settings.lockPhoneOnKill && !settings.isDeviceAdminActive
+                          ? 'Device Admin permission needed — toggle to grant'
+                          : 'Locks screen (like power button) when timer ends',
+                      style: TextStyle(
+                        color: settings.lockPhoneOnKill && !settings.isDeviceAdminActive
+                            ? BrowserConfig.warningColor
+                            : Colors.white54,
+                        fontSize: 11,
+                      ),
+                    ),
+                    value: settings.lockPhoneOnKill && settings.isDeviceAdminActive,
+                    onChanged: (val) async {
+                      final bool ok = await settings.toggleLockPhoneOnKill(val);
+                      if (val && !ok && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Device Admin permission is required to lock phone on kill'),
+                            backgroundColor: BrowserConfig.errorColor,
+                            duration: Duration(seconds: 3),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+
+                  const SizedBox(height: 4),
                   const Text(
                     'A floating moveable countdown widget will appear on screen when timer is active.',
                     style: TextStyle(color: Colors.white38, fontSize: 11),

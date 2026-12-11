@@ -1,5 +1,9 @@
 package com.sonoou.movies
 
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.Bundle
@@ -41,6 +45,14 @@ class MainActivity : FlutterActivity() {
     private var orientationEventListener: OrientationEventListener? = null
     private var lastPhysicalBucket = -1
     private var immersiveActive = true
+    private var pendingDeviceAdminResult: MethodChannel.Result? = null
+    private val REQUEST_CODE_DEVICE_ADMIN = 4091
+    private val devicePolicyManager by lazy {
+        getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+    }
+    private val adminComponent by lazy {
+        ComponentName(this, ScreenLockAdminReceiver::class.java)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -153,6 +165,18 @@ class MainActivity : FlutterActivity() {
                     val targetGainMb = ((boostPercent - 100) * 10).coerceIn(0, 3000)
                     setVolumeBoostGain(targetGainMb)
                     result.success(true)
+                }
+
+                "isDeviceAdminActive" -> {
+                    result.success(isDeviceAdminActive())
+                }
+
+                "requestDeviceAdmin" -> {
+                    requestDeviceAdmin(result)
+                }
+
+                "lockDevice" -> {
+                    result.success(lockDeviceNow())
                 }
 
                 else -> {
@@ -331,7 +355,61 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun isDeviceAdminActive(): Boolean {
+        return try {
+            devicePolicyManager.isAdminActive(adminComponent)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun requestDeviceAdmin(result: MethodChannel.Result) {
+        if (isDeviceAdminActive()) {
+            result.success(true)
+            return
+        }
+        pendingDeviceAdminResult?.success(false)
+        pendingDeviceAdminResult = result
+        try {
+            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
+                putExtra(
+                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "Allows Movies to lock your phone screen automatically when the sleep timer closes the app."
+                )
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQUEST_CODE_DEVICE_ADMIN)
+        } catch (_: Exception) {
+            pendingDeviceAdminResult = null
+            result.success(false)
+        }
+    }
+
+    private fun lockDeviceNow(): Boolean {
+        return try {
+            if (isDeviceAdminActive()) {
+                devicePolicyManager.lockNow()
+                true
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CODE_DEVICE_ADMIN) {
+            pendingDeviceAdminResult?.success(isDeviceAdminActive())
+            pendingDeviceAdminResult = null
+        }
+    }
+
     override fun onDestroy() {
+        pendingDeviceAdminResult = null
         try {
             loudnessEnhancer?.release()
             loudnessEnhancer = null
