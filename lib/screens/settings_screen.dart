@@ -34,28 +34,6 @@ class SettingsScreen extends StatelessWidget {
           _buildSectionHeader(colors, 'DISPLAY & IMMERSIVE', Icons.fullscreen),
           const SizedBox(height: 8),
 
-          // Desktop Mode
-          _buildSwitchTile(
-            colors: colors,
-            title: 'Desktop Mode',
-            value: settings.desktopMode,
-            icon: Icons.desktop_windows,
-            onChanged: (val) => settings.toggleDesktopMode(val),
-          ),
-
-          const SizedBox(height: 8),
-
-          // Landscape Auto-Hide Bars
-          _buildSwitchTile(
-            colors: colors,
-            title: 'Landscape Auto-Hide Bars',
-            value: settings.hideBarsInLandscape,
-            icon: Icons.landscape,
-            onChanged: (val) => settings.toggleHideBarsInLandscape(val),
-          ),
-
-          const SizedBox(height: 8),
-
           // Tilt Auto-Rotate
           _buildSwitchTile(
             colors: colors,
@@ -63,17 +41,6 @@ class SettingsScreen extends StatelessWidget {
             value: settings.appAutoRotate,
             icon: Icons.screen_rotation,
             onChanged: (val) => settings.toggleAppAutoRotate(val),
-          ),
-
-          const SizedBox(height: 8),
-
-          // System UI Auto-Hide
-          _buildSwitchTile(
-            colors: colors,
-            title: 'System UI Auto-Hide',
-            value: settings.autoHideSystemUi,
-            icon: Icons.aspect_ratio,
-            onChanged: (val) => settings.toggleAutoHideSystemUi(val),
           ),
 
           const SizedBox(height: 8),
