@@ -14,6 +14,7 @@ import '../models/browser_settings.dart';
 import '../services/native_adblock_bridge.dart';
 import '../services/allowlist_service.dart';
 import '../services/update_service.dart';
+import '../theme/app_colors.dart';
 import '../utils/url_utils.dart';
 import '../widgets/custom_toolbar.dart';
 import '../widgets/bottom_status_bar.dart';
@@ -50,6 +51,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   static const String _mobileUserAgent =
       'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
   bool _lastDesktopMode = false;
+  Color? _lastWebViewBgColor;
 
   // Bars hidden by default on app open as requested
   bool _isBarsVisible = false;
@@ -118,6 +120,16 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     WidgetsBinding.instance.addPostFrameCallback((_) {
       UpdateService.checkForUpdate(context);
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final Color bg = context.colors.background;
+    if (_lastWebViewBgColor != bg) {
+      _lastWebViewBgColor = bg;
+      _webViewController.setBackgroundColor(bg);
+    }
   }
 
   @override
@@ -827,7 +839,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       ..setUserAgent(
         settings.desktopMode ? _desktopUserAgent : _mobileUserAgent,
       )
-      ..setBackgroundColor(BrowserConfig.backgroundColor)
       ..addJavaScriptChannel(
         'FullscreenChannel',
         onMessageReceived: (JavaScriptMessage message) {
@@ -1025,6 +1036,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   @override
   Widget build(BuildContext context) {
     final settings = Provider.of<BrowserSettings>(context);
+    final AppColors colors = context.colors;
+    final bool isLight = Theme.of(context).brightness == Brightness.light;
+    final double shadowAlpha = isLight ? 0.18 : 0.45;
     final screenSize = MediaQuery.of(context).size;
     final padding = MediaQuery.of(context).padding;
     final bool isSliderMode = settings.volumeControlMode == 'SLIDER';
@@ -1127,7 +1141,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         NativeAdblockBridge.registerUserGesture();
       },
       child: Scaffold(
-        backgroundColor: BrowserConfig.backgroundColor,
+        backgroundColor: colors.background,
         body: SafeArea(
           top: false,
           bottom: false,
@@ -1149,14 +1163,14 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                     if (_isLoading)
                       LinearProgressIndicator(
                         value: _loadingProgress / 100.0,
-                        backgroundColor: BrowserConfig.cardColor,
-                        valueColor: const AlwaysStoppedAnimation<Color>(BrowserConfig.accentColor),
+                        backgroundColor: colors.card,
+                        valueColor: AlwaysStoppedAnimation<Color>(colors.accent),
                         minHeight: 3,
                       ),
 
                     Expanded(
                       child: _isOffline
-                          ? _buildOfflineScreen()
+                          ? _buildOfflineScreen(context)
                           : WebViewWidget(controller: _webViewController),
                     ),
 
@@ -1340,25 +1354,25 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                               width: fabSize,
                               height: fabSize,
                               decoration: BoxDecoration(
-                                color: BrowserConfig.cardColor.withValues(alpha: settings.fabOpacity),
+                                color: colors.card.withValues(alpha: settings.fabOpacity),
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: BrowserConfig.accentColor.withValues(alpha: settings.fabOpacity),
+                                  color: colors.accent.withValues(alpha: settings.fabOpacity),
                                   width: 1.5,
                                 ),
                                 boxShadow: settings.fabOpacity > 0
-                                    ? const [
+                                    ? [
                                         BoxShadow(
-                                          color: Colors.black45,
+                                          color: Colors.black.withValues(alpha: shadowAlpha),
                                           blurRadius: 8,
-                                          offset: Offset(0, 2),
+                                          offset: const Offset(0, 2),
                                         ),
                                       ]
                                     : null,
                               ),
                               child: Icon(
                                 _isBarsVisible ? Icons.unfold_less : Icons.menu,
-                                color: BrowserConfig.textColor.withValues(alpha: settings.fabOpacity),
+                                color: colors.text.withValues(alpha: settings.fabOpacity),
                                 size: (fabSize * 0.46).clamp(18.0, 28.0),
                               ),
                             ),
@@ -1393,23 +1407,26 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                           width: settings.rotationBtnSize,
                           height: settings.rotationBtnSize,
                           decoration: BoxDecoration(
-                            color: BrowserConfig.cardColor.withValues(alpha: settings.rotationBtnOpacity),
+                            color: colors.card.withValues(alpha: settings.rotationBtnOpacity),
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: BrowserConfig.accentColor.withValues(alpha: settings.rotationBtnOpacity),
+                              color: colors.accent.withValues(alpha: settings.rotationBtnOpacity),
                               width: 1.5,
                             ),
                             boxShadow: settings.rotationBtnOpacity > 0
-                                ? const [
+                                ? [
                                     BoxShadow(
-                                      color: Colors.black54,
+                                      color: Colors.black.withValues(alpha: shadowAlpha),
                                       blurRadius: 10,
-                                      offset: Offset(0, 3),
+                                      offset: const Offset(0, 3),
                                     ),
                                   ]
                                 : null,
                           ),
-                          child: _ContinuousSpinIcon(size: settings.rotationBtnSize),
+                          child: _ContinuousSpinIcon(
+                            size: settings.rotationBtnSize,
+                            color: colors.accent,
+                          ),
                         ),
                       ),
                     ),
@@ -1440,7 +1457,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                         Positioned(
                           left: popupX,
                           top: popupY,
-                          child: _buildVolumeSliderPopup(settings),
+                          child: _buildVolumeSliderPopup(context, settings),
                         ),
                       AnimatedPositioned(
                         duration: _isDraggingVolFab ? Duration.zero : const Duration(milliseconds: 150),
@@ -1577,9 +1594,13 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                                 valueListenable: _appliedVolPercentNotifier,
                                 builder: (context, appliedPercent, child) {
                                   final bool isBoosted = appliedPercent > 100;
+                                  final Color bgColor = (isBoosted
+                                          ? colors.accent
+                                          : colors.card)
+                                      .withValues(alpha: settings.volumeBtnOpacity);
                                   final Color fgColor = (isBoosted
-                                          ? BrowserConfig.accentColor
-                                          : BrowserConfig.textColor)
+                                          ? colors.onAccent
+                                          : colors.text)
                                       .withValues(alpha: settings.volumeBtnOpacity);
 
                                   return Material(
@@ -1590,18 +1611,19 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                                       width: fabSize,
                                       height: fabSize,
                                       decoration: BoxDecoration(
-                                        color: BrowserConfig.cardColor.withValues(alpha: settings.volumeBtnOpacity),
+                                        color: bgColor,
                                         shape: BoxShape.circle,
                                         border: Border.all(
-                                          color: (isBoosted
-                                                  ? BrowserConfig.accentColor
-                                                  : Colors.white30)
-                                              .withValues(alpha: settings.volumeBtnOpacity),
+                                          color: colors.accent.withValues(alpha: settings.volumeBtnOpacity),
                                           width: 1.5,
                                         ),
                                         boxShadow: settings.volumeBtnOpacity > 0
-                                            ? const [
-                                                BoxShadow(color: Colors.black45, blurRadius: 8, offset: Offset(0, 2)),
+                                            ? [
+                                                BoxShadow(
+                                                  color: Colors.black.withValues(alpha: shadowAlpha),
+                                                  blurRadius: 8,
+                                                  offset: const Offset(0, 2),
+                                                ),
                                               ]
                                             : null,
                                       ),
@@ -1726,15 +1748,19 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                                 width: fabSize,
                                 height: fabSize,
                                 decoration: BoxDecoration(
-                                  color: BrowserConfig.cardColor.withValues(alpha: settings.fabOpacity),
+                                  color: colors.card.withValues(alpha: settings.fabOpacity),
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: BrowserConfig.accentColor.withValues(alpha: settings.fabOpacity),
+                                    color: colors.accent.withValues(alpha: settings.fabOpacity),
                                     width: 1.5,
                                   ),
                                   boxShadow: settings.fabOpacity > 0
-                                      ? const [
-                                          BoxShadow(color: Colors.black45, blurRadius: 8, offset: Offset(0, 2)),
+                                      ? [
+                                          BoxShadow(
+                                            color: Colors.black.withValues(alpha: shadowAlpha),
+                                            blurRadius: 8,
+                                            offset: const Offset(0, 2),
+                                          ),
                                         ]
                                       : null,
                                 ),
@@ -1748,8 +1774,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                                       child: CircularProgressIndicator(
                                         value: settings.killTimerProgress,
                                         strokeWidth: 2.5,
-                                        backgroundColor: Colors.white12,
-                                        valueColor: const AlwaysStoppedAnimation(BrowserConfig.accentColor),
+                                        backgroundColor: colors.text.withValues(alpha: 0.12),
+                                        valueColor: AlwaysStoppedAnimation(colors.accent),
                                       ),
                                     ),
                                     // Countdown Timer Content
@@ -1760,16 +1786,16 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            const Icon(
+                                            Icon(
                                               Icons.hourglass_top,
                                               size: 10,
-                                              color: BrowserConfig.accentColor,
+                                              color: colors.accent.withValues(alpha: settings.fabOpacity),
                                             ),
                                             const SizedBox(height: 1),
                                             Text(
                                               settings.formattedKillTimerRemaining,
                                               style: TextStyle(
-                                                color: BrowserConfig.textColor.withValues(alpha: settings.fabOpacity),
+                                                color: colors.text.withValues(alpha: settings.fabOpacity),
                                                 fontWeight: FontWeight.bold,
                                                 fontSize: (fabSize * 0.22).clamp(9.0, 13.0),
                                               ),
@@ -1798,19 +1824,20 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   void _showTimerQuickDialog(BuildContext context, BrowserSettings settings) {
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return Consumer<BrowserSettings>(
-          builder: (context, liveSettings, child) {
+          builder: (consumerContext, liveSettings, child) {
+            final AppColors colors = consumerContext.colors;
             return AlertDialog(
-              backgroundColor: BrowserConfig.cardColor,
+              backgroundColor: colors.card,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Row(
+              title: Row(
                 children: [
-                  Icon(Icons.timer_outlined, color: BrowserConfig.accentColor),
-                  SizedBox(width: 8),
+                  Icon(Icons.timer_outlined, color: colors.accent),
+                  const SizedBox(width: 8),
                   Text(
                     'Sleep Timer (Kill App)',
-                    style: TextStyle(color: BrowserConfig.textColor, fontSize: 16, fontWeight: FontWeight.bold),
+                    style: TextStyle(color: colors.text, fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
@@ -1819,17 +1846,17 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                 children: [
                   Text(
                     liveSettings.formattedKillTimerRemaining,
-                    style: const TextStyle(
-                      color: BrowserConfig.accentColor,
+                    style: TextStyle(
+                      color: colors.accent,
                       fontSize: 32,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 1.5,
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     'App will automatically close when timer ends',
-                    style: TextStyle(color: Colors.white60, fontSize: 12),
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 12),
@@ -1837,8 +1864,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                     borderRadius: BorderRadius.circular(4),
                     child: LinearProgressIndicator(
                       value: liveSettings.killTimerProgress,
-                      backgroundColor: Colors.white10,
-                      valueColor: const AlwaysStoppedAnimation(BrowserConfig.accentColor),
+                      backgroundColor: colors.border,
+                      valueColor: AlwaysStoppedAnimation(colors.accent),
                       minHeight: 6,
                     ),
                   ),
@@ -1848,8 +1875,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                     children: [
                       OutlinedButton(
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: BrowserConfig.accentColor,
-                          side: const BorderSide(color: BrowserConfig.accentColor),
+                          foregroundColor: colors.accent,
+                          side: BorderSide(color: colors.accent),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         ),
@@ -1861,8 +1888,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                       ),
                       OutlinedButton(
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: BrowserConfig.accentColor,
-                          side: const BorderSide(color: BrowserConfig.accentColor),
+                          foregroundColor: colors.accent,
+                          side: BorderSide(color: colors.accent),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         ),
@@ -1878,20 +1905,20 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Dismiss', style: TextStyle(color: Colors.white54)),
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: Text('Dismiss', style: TextStyle(color: colors.textSecondary)),
                 ),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: BrowserConfig.errorColor,
-                    foregroundColor: Colors.white,
+                    backgroundColor: colors.error,
+                    foregroundColor: colors.onAccent,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   icon: const Icon(Icons.stop_circle_outlined, size: 16),
                   label: const Text('Cancel Timer', style: TextStyle(fontWeight: FontWeight.bold)),
                   onPressed: () {
                     liveSettings.resetKillTimer();
-                    Navigator.pop(context);
+                    Navigator.pop(dialogContext);
                   },
                 ),
               ],
@@ -1902,7 +1929,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     );
   }
 
-  Widget _buildVolumeSliderPopup(BrowserSettings settings) {
+  Widget _buildVolumeSliderPopup(BuildContext context, BrowserSettings settings) {
+    final AppColors colors = context.colors;
     return Opacity(
       opacity: settings.volumeSliderOpacity,
       child: SizedBox(
@@ -1914,9 +1942,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
             data: SliderThemeData(
               trackShape: const _ZeroPaddingSliderTrackShape(),
               overlayShape: SliderComponentShape.noOverlay,
-              activeTrackColor: BrowserConfig.accentColor,
-              inactiveTrackColor: Colors.white30,
-              thumbColor: BrowserConfig.accentColor,
+              activeTrackColor: colors.accent,
+              inactiveTrackColor: colors.text.withValues(alpha: 0.30),
+              thumbColor: colors.accent,
               trackHeight: 7.0,
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10.0),
             ),
@@ -1945,41 +1973,43 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     );
   }
 
-  Widget _buildOfflineScreen() {
+  Widget _buildOfflineScreen(BuildContext context) {
+    final AppColors colors = context.colors;
     return Container(
-      color: BrowserConfig.backgroundColor,
+      color: colors.background,
       padding: const EdgeInsets.all(24),
       child: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
+            Icon(
               Icons.wifi_off,
               size: 72,
-              color: BrowserConfig.errorColor,
+              color: colors.error,
             ),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'No Internet Connection',
               style: TextStyle(
-                color: BrowserConfig.textColor,
+                color: colors.text,
                 fontSize: 22,
                 fontWeight: FontWeight.bold,
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Please check your network settings and try again.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white70, fontSize: 14),
+              style: TextStyle(color: colors.textSecondary, fontSize: 14),
             ),
             const SizedBox(height: 24),
             ElevatedButton.icon(
               onPressed: _reloadPage,
-              icon: const Icon(Icons.refresh, color: Colors.white),
-              label: const Text('Try Again', style: TextStyle(color: Colors.white)),
+              icon: Icon(Icons.refresh, color: colors.onAccent),
+              label: Text('Try Again', style: TextStyle(color: colors.onAccent)),
               style: ElevatedButton.styleFrom(
-                backgroundColor: BrowserConfig.primaryColor,
+                backgroundColor: colors.accent,
+                foregroundColor: colors.onAccent,
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -1995,7 +2025,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
 
 class _ContinuousSpinIcon extends StatefulWidget {
   final double size;
-  const _ContinuousSpinIcon({required this.size});
+  final Color color;
+  const _ContinuousSpinIcon({required this.size, required this.color});
 
   @override
   State<_ContinuousSpinIcon> createState() => _ContinuousSpinIconState();
@@ -2025,7 +2056,7 @@ class _ContinuousSpinIconState extends State<_ContinuousSpinIcon> with SingleTic
       turns: _controller,
       child: Icon(
         Icons.screen_rotation,
-        color: BrowserConfig.accentColor,
+        color: widget.color,
         size: (widget.size * 0.52).clamp(18.0, 30.0),
       ),
     );

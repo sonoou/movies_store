@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../models/browser_config.dart';
+import '../theme/app_colors.dart';
 
 class MenuHowToAnimation extends StatefulWidget {
   final String mode;
@@ -71,6 +71,8 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
 
   @override
   Widget build(BuildContext context) {
+    final AppColors colors = context.colors;
+    final bool isLight = Theme.of(context).brightness == Brightness.light;
     final bool isBrightnessMode = widget.mode == 'BRIGHTNESS';
     final String caption = isBrightnessMode
         ? 'Drag the menu button up to brighten, down to dim. Tap still opens the menu.'
@@ -85,7 +87,7 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.12),
+              color: colors.border,
               width: 1,
             ),
             gradient: LinearGradient(
@@ -93,14 +95,14 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
               end: Alignment.bottomRight,
               colors: isBrightnessMode
                   ? [
-                      BrowserConfig.primaryColor.withValues(alpha: 0.85),
-                      BrowserConfig.cardColor,
-                      BrowserConfig.accentColor.withValues(alpha: 0.25),
+                      colors.border,
+                      colors.card,
+                      colors.textSecondary.withValues(alpha: 0.35),
                     ]
                   : [
-                      BrowserConfig.backgroundColor,
-                      BrowserConfig.cardColor,
-                      BrowserConfig.primaryColor.withValues(alpha: 0.55),
+                      colors.background,
+                      colors.card,
+                      colors.border.withValues(alpha: 0.55),
                     ],
             ),
           ),
@@ -112,7 +114,9 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
                 child: Icon(
                   Icons.play_arrow_rounded,
                   size: 64,
-                  color: Colors.white.withValues(alpha: isBrightnessMode ? 0.18 : 0.07),
+                  color: colors.text.withValues(
+                    alpha: isBrightnessMode ? 0.28 : 0.08,
+                  ),
                 ),
               ),
               AnimatedBuilder(
@@ -123,8 +127,8 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
                       final Size size = constraints.biggest;
                       final double t = _controller.value;
                       return isBrightnessMode
-                          ? _buildBrightnessScene(size, t)
-                          : _buildNormalScene(size, t);
+                          ? _buildBrightnessScene(size, t, colors, isLight)
+                          : _buildNormalScene(size, t, colors, isLight);
                     },
                   );
                 },
@@ -139,8 +143,8 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
             caption,
             maxLines: 1,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white70,
+            style: TextStyle(
+              color: colors.textSecondary,
               fontSize: 12,
             ),
           ),
@@ -149,7 +153,12 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
     );
   }
 
-  Widget _buildNormalScene(Size size, double t) {
+  Widget _buildNormalScene(
+    Size size,
+    double t,
+    AppColors colors,
+    bool isLight,
+  ) {
     const double btnSize = 36.0;
     const double topBarH = 22.0;
     const double bottomBarH = 18.0;
@@ -160,13 +169,6 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
     );
     const Offset cornerTL = Offset(18.0, 22.0);
 
-    // Timeline:
-    // 0.00 - 0.10: finger moves onto bottom-right button
-    // 0.10 - 0.18: tap 1 (scale + ripple) -> bars slide in
-    // 0.16 - 0.42: bars visible
-    // 0.42 - 0.50: tap 2 (scale + ripple) -> bars slide out
-    // 0.60 - 0.88: drag button from bottom-right to top-left
-    // 0.88 - 1.00: hold at top-left and finger fades out
     final double barIn = Curves.easeOutCubic.transform(_seg(t, 0.14, 0.26));
     final double barOut = Curves.easeInCubic.transform(_seg(t, 0.46, 0.58));
     final double barsVisible = (barIn - barOut).clamp(0.0, 1.0);
@@ -225,22 +227,26 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
           child: Container(
             height: topBarH,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            color: BrowserConfig.primaryColor.withValues(alpha: 0.92),
+            decoration: BoxDecoration(
+              color: colors.card.withValues(alpha: 0.96),
+              border: Border(bottom: BorderSide(color: colors.border, width: 0.5)),
+            ),
             child: Row(
               children: [
-                Icon(Icons.lock, size: 11, color: BrowserConfig.accentColor),
+                Icon(Icons.lock, size: 11, color: colors.accent),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Container(
                     height: 11,
                     decoration: BoxDecoration(
-                      color: BrowserConfig.backgroundColor.withValues(alpha: 0.75),
+                      color: colors.background,
                       borderRadius: BorderRadius.circular(5),
+                      border: Border.all(color: colors.border, width: 0.5),
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Icon(Icons.settings, size: 11, color: Colors.white70),
+                Icon(Icons.settings, size: 11, color: colors.textSecondary),
               ],
             ),
           ),
@@ -254,7 +260,10 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
           child: Container(
             height: bottomBarH,
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            color: BrowserConfig.cardColor.withValues(alpha: 0.95),
+            decoration: BoxDecoration(
+              color: colors.card.withValues(alpha: 0.96),
+              border: Border(top: BorderSide(color: colors.border, width: 0.5)),
+            ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -262,7 +271,7 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
                   width: 90,
                   height: 6,
                   decoration: BoxDecoration(
-                    color: Colors.white24,
+                    color: colors.text.withValues(alpha: 0.22),
                     borderRadius: BorderRadius.circular(3),
                   ),
                 ),
@@ -270,7 +279,7 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
                   width: 34,
                   height: 6,
                   decoration: BoxDecoration(
-                    color: BrowserConfig.accentColor.withValues(alpha: 0.7),
+                    color: colors.accent.withValues(alpha: 0.6),
                     borderRadius: BorderRadius.circular(3),
                   ),
                 ),
@@ -291,7 +300,7 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: BrowserConfig.accentColor.withValues(alpha: rippleOpacity),
+                    color: colors.accent.withValues(alpha: rippleOpacity),
                     width: 2.0,
                   ),
                 ),
@@ -308,6 +317,8 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
             child: _buildDemoMenuButton(
               size: btnSize,
               icon: showCloseIcon ? Icons.unfold_less : Icons.menu,
+              colors: colors,
+              isLight: isLight,
             ),
           ),
         ),
@@ -319,26 +330,25 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
             top: fingerPos.dy - 2.0,
             child: Opacity(
               opacity: fingerOpacity.clamp(0.0, 1.0),
-              child: _buildFingerIcon(),
+              child: _buildFingerIcon(colors.text, isLight),
             ),
           ),
       ],
     );
   }
 
-  Widget _buildBrightnessScene(Size size, double t) {
+  Widget _buildBrightnessScene(
+    Size size,
+    double t,
+    AppColors colors,
+    bool isLight,
+  ) {
     const double btnSize = 38.0;
     const double topY = 18.0;
     final double bottomY = size.height - btnSize - 18.0;
     final double trackX = size.width * 0.5;
     final double btnX = trackX - btnSize / 2.0;
 
-    // Timeline (0.0 -> 1.0 over 4.5s):
-    // 0.00 - 0.14: finger fades in onto bottom button (dim screen)
-    // 0.14 - 0.44: drag up -> dark overlay fades away (bright screen)
-    // 0.44 - 0.58: hold near top (bright)
-    // 0.58 - 0.86: drag back down -> overlay darkens again
-    // 0.86 - 1.00: rest at bottom, finger fades out
     final double upProgress =
         Curves.easeInOutCubic.transform(_seg(t, 0.14, 0.44));
     final double downProgress =
@@ -362,6 +372,24 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
     final double darkOverlayAlpha = (0.72 * (1.0 - level) + 0.04).clamp(0.0, 0.76);
     final bool isPressed = t >= 0.12 && t <= 0.86;
 
+    // Keep track, sun icons, and finger readable against the dark overlay in both modes
+    final double overlayBlend = ((darkOverlayAlpha - 0.04) / 0.72).clamp(0.0, 1.0);
+    final Color foregroundOnOverlay = Color.lerp(
+      colors.textSecondary,
+      AppColors.dark.textSecondary,
+      overlayBlend,
+    )!;
+    final Color trackColorOnOverlay = Color.lerp(
+      colors.textHint,
+      AppColors.dark.textHint,
+      overlayBlend,
+    )!;
+    final Color fingerColorOnOverlay = Color.lerp(
+      colors.text,
+      AppColors.dark.text,
+      overlayBlend,
+    )!;
+
     final Offset btnCenter = Offset(trackX, currentBtnY + btnSize / 2.0);
     final Offset startFinger = Offset(trackX + 44.0, bottomY + btnSize / 2.0 + 4.0);
     Offset fingerPos;
@@ -383,7 +411,7 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
         // Dark overlay simulating window brightness
         Positioned.fill(
           child: ColoredBox(
-            color: Colors.black.withValues(alpha: darkOverlayAlpha),
+            color: AppColors.dark.background.withValues(alpha: darkOverlayAlpha),
           ),
         ),
 
@@ -393,8 +421,8 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
           top: topY + btnSize / 2.0,
           bottom: size.height - (bottomY + btnSize / 2.0),
           width: 3.0,
-          child: const CustomPaint(
-            painter: _MenuDottedTrackPainter(),
+          child: CustomPaint(
+            painter: _MenuDottedTrackPainter(color: trackColorOnOverlay),
           ),
         ),
 
@@ -402,9 +430,9 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
         Positioned(
           left: trackX + btnSize / 2.0 + 10.0,
           top: topY + btnSize / 2.0 - 11.0,
-          child: const Icon(
+          child: Icon(
             Icons.wb_sunny,
-            color: Colors.white70,
+            color: foregroundOnOverlay,
             size: 22,
           ),
         ),
@@ -413,9 +441,9 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
         Positioned(
           left: trackX + btnSize / 2.0 + 13.0,
           top: bottomY + btnSize / 2.0 - 7.0,
-          child: const Icon(
+          child: Icon(
             Icons.wb_sunny_outlined,
-            color: Colors.white54,
+            color: trackColorOnOverlay,
             size: 14,
           ),
         ),
@@ -429,6 +457,8 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
             child: _buildDemoMenuButton(
               size: btnSize,
               icon: Icons.menu,
+              colors: colors,
+              isLight: isLight,
             ),
           ),
         ),
@@ -440,7 +470,7 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
             top: fingerPos.dy - 2.0,
             child: Opacity(
               opacity: fingerOpacity.clamp(0.0, 1.0),
-              child: _buildFingerIcon(),
+              child: _buildFingerIcon(fingerColorOnOverlay, isLight),
             ),
           ),
       ],
@@ -450,60 +480,60 @@ class _MenuHowToAnimationState extends State<MenuHowToAnimation>
   Widget _buildDemoMenuButton({
     required double size,
     required IconData icon,
+    required AppColors colors,
+    required bool isLight,
   }) {
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: BrowserConfig.cardColor.withValues(alpha: 0.92),
+        color: colors.card.withValues(alpha: 0.92),
         shape: BoxShape.circle,
         border: Border.all(
-          color: BrowserConfig.accentColor,
+          color: colors.accent,
           width: 1.5,
         ),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Colors.black45,
+            color: Colors.black.withValues(alpha: isLight ? 0.18 : 0.45),
             blurRadius: 6,
-            offset: Offset(0, 2),
+            offset: const Offset(0, 2),
           ),
         ],
       ),
       child: Icon(
         icon,
-        color: BrowserConfig.textColor,
+        color: colors.text,
         size: (size * 0.46).clamp(16.0, 22.0),
       ),
     );
   }
 
-  Widget _buildFingerIcon() {
-    return Container(
-      decoration: const BoxDecoration(
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black54,
-            blurRadius: 6,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: const Icon(
-        Icons.touch_app_rounded,
-        color: BrowserConfig.textColor,
-        size: 24,
-      ),
+  Widget _buildFingerIcon(Color color, bool isLight) {
+    return Icon(
+      Icons.touch_app_rounded,
+      color: color,
+      size: 24,
+      shadows: [
+        Shadow(
+          color: Colors.black.withValues(alpha: isLight ? 0.18 : 0.54),
+          blurRadius: 6,
+          offset: const Offset(0, 2),
+        ),
+      ],
     );
   }
 }
 
 class _MenuDottedTrackPainter extends CustomPainter {
-  const _MenuDottedTrackPainter();
+  final Color color;
+
+  const _MenuDottedTrackPainter({required this.color});
 
   @override
   void paint(Canvas canvas, Size size) {
     final Paint paint = Paint()
-      ..color = Colors.white38
+      ..color = color
       ..strokeWidth = 2.0
       ..strokeCap = StrokeCap.round;
 
@@ -520,5 +550,6 @@ class _MenuDottedTrackPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _MenuDottedTrackPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _MenuDottedTrackPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

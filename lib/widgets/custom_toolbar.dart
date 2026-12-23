@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../models/browser_config.dart';
 import '../models/browser_settings.dart';
+import '../theme/app_colors.dart';
 import '../utils/url_utils.dart';
 import 'settings_menu.dart';
 
@@ -50,6 +50,7 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
         Overlay.of(boxContext).context.findRenderObject() as RenderBox?;
     if (box == null || overlay == null) return;
 
+    final AppColors colors = outerContext.colors;
     final Offset bottomLeft =
         box.localToGlobal(Offset(0, box.size.height), ancestor: overlay);
     final Offset bottomRight =
@@ -68,11 +69,11 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
         maxWidth: menuWidth,
         maxHeight: 280.0,
       ),
-      color: BrowserConfig.cardColor,
+      color: colors.card,
       menuPadding: const EdgeInsets.symmetric(vertical: 4),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: Colors.white12, width: 0.5),
+        side: BorderSide(color: colors.border, width: 1.0),
       ),
       items: [
         PopupMenuItem<String>(
@@ -82,25 +83,24 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
           child: Row(
             children: [
               if (settings.isFetchingAllowlist)
-                const SizedBox(
+                SizedBox(
                   width: 14,
                   height: 14,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(BrowserConfig.accentColor),
+                    valueColor: AlwaysStoppedAnimation<Color>(colors.accent),
                   ),
                 )
               else
-                const Icon(Icons.sync, color: BrowserConfig.accentColor, size: 18),
+                Icon(Icons.sync, color: colors.accent, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   settings.isFetchingAllowlist
                       ? 'Updating allowlist...'
                       : 'Refresh Allowlist',
-                  style: const TextStyle(
-                    color: BrowserConfig.accentColor,
+                  style: TextStyle(
+                    color: colors.accent,
                     fontWeight: FontWeight.bold,
                     fontSize: 12,
                   ),
@@ -111,17 +111,17 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: BrowserConfig.primaryColor,
+                  color: colors.background,
                   borderRadius: BorderRadius.circular(4),
                   border: Border.all(
-                    color: BrowserConfig.accentColor.withValues(alpha: 0.6),
+                    color: colors.accent.withValues(alpha: 0.6),
                     width: 0.5,
                   ),
                 ),
                 child: Text(
                   '${allowedDomains.length}',
-                  style: const TextStyle(
-                    color: BrowserConfig.textColor,
+                  style: TextStyle(
+                    color: colors.text,
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
                   ),
@@ -143,7 +143,7 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
               height: 40.0,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               color: isSelected
-                  ? BrowserConfig.accentColor.withValues(alpha: 0.16)
+                  ? colors.accent.withValues(alpha: 0.14)
                   : Colors.transparent,
               child: Row(
                 children: [
@@ -151,17 +151,17 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
-                      color: BrowserConfig.primaryColor,
+                      color: colors.background,
                       borderRadius: BorderRadius.circular(4),
                       border: Border.all(
-                        color: BrowserConfig.accentColor.withValues(alpha: 0.6),
+                        color: colors.accent.withValues(alpha: 0.6),
                         width: 0.5,
                       ),
                     ),
                     child: Text(
                       '$sn.',
-                      style: const TextStyle(
-                        color: BrowserConfig.accentColor,
+                      style: TextStyle(
+                        color: colors.accent,
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),
@@ -172,7 +172,7 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
                     child: Text(
                       domain,
                       style: TextStyle(
-                        color: BrowserConfig.textColor,
+                        color: colors.text,
                         fontSize: 12,
                         fontWeight:
                             isSelected ? FontWeight.bold : FontWeight.w500,
@@ -182,9 +182,9 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
                     ),
                   ),
                   if (isSelected)
-                    const Icon(
+                    Icon(
                       Icons.check,
-                      color: BrowserConfig.accentColor,
+                      color: colors.accent,
                       size: 16,
                     ),
                 ],
@@ -198,9 +198,10 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
     if (!outerContext.mounted || selectedDomain == null) return;
 
     if (selectedDomain == _refreshSentinel) {
+      final AppColors currentColors = outerContext.colors;
       ScaffoldMessenger.of(outerContext).hideCurrentSnackBar();
       ScaffoldMessenger.of(outerContext).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Row(
             children: [
               SizedBox(
@@ -208,19 +209,23 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
                 height: 14,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: Colors.white,
+                  color: currentColors.accent,
                 ),
               ),
-              SizedBox(width: 12),
-              Text('Fetching latest allowlist...'),
+              const SizedBox(width: 12),
+              Text(
+                'Fetching latest allowlist...',
+                style: TextStyle(color: currentColors.text),
+              ),
             ],
           ),
-          backgroundColor: BrowserConfig.primaryColor,
-          duration: Duration(seconds: 10),
+          backgroundColor: currentColors.card,
+          duration: const Duration(seconds: 10),
         ),
       );
       final success = await settings.fetchRemoteAllowlist(force: true);
       if (outerContext.mounted) {
+        final AppColors resultColors = outerContext.colors;
         ScaffoldMessenger.of(outerContext).hideCurrentSnackBar();
         ScaffoldMessenger.of(outerContext).showSnackBar(
           SnackBar(
@@ -228,9 +233,10 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
               success
                   ? 'Allowlist updated successfully (${settings.allowedDomains.length} sites)!'
                   : 'Could not fetch remote list. Using cached list.',
+              style: TextStyle(color: resultColors.onAccent),
             ),
             backgroundColor:
-                success ? BrowserConfig.accentColor : BrowserConfig.errorColor,
+                success ? resultColors.accent : resultColors.error,
             duration: const Duration(seconds: 2),
           ),
         );
@@ -246,13 +252,14 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final settings = Provider.of<BrowserSettings>(context);
+    final AppColors colors = context.colors;
     final allowedDomains = settings.allowedDomains;
     final isHttps = UrlUtils.isHttps(currentUrl);
     final topInset = MediaQuery.of(context).padding.top;
     final selectedValue = _findSelectedDomain(allowedDomains);
 
     return Container(
-      color: BrowserConfig.primaryColor,
+      color: colors.card,
       padding: EdgeInsets.only(top: topInset, left: 6, right: 6, bottom: 4),
       child: SizedBox(
         height: 38.0,
@@ -263,13 +270,13 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
               child: Builder(
                 builder: (BuildContext boxContext) {
                   return Material(
-                    color: BrowserConfig.backgroundColor,
+                    color: colors.background,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                       side: BorderSide(
                         color: isHttps
-                            ? BrowserConfig.accentColor.withValues(alpha: 0.5)
-                            : Colors.orange.withValues(alpha: 0.5),
+                            ? colors.accent.withValues(alpha: 0.5)
+                            : colors.warning.withValues(alpha: 0.7),
                         width: 1.0,
                       ),
                     ),
@@ -288,17 +295,15 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
                           children: [
                             Icon(
                               isHttps ? Icons.lock : Icons.lock_open,
-                              color: isHttps
-                                  ? BrowserConfig.accentColor
-                                  : BrowserConfig.warningColor,
+                              color: isHttps ? colors.accent : colors.warning,
                               size: 14,
                             ),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
                                 currentUrl,
-                                style: const TextStyle(
-                                  color: BrowserConfig.textColor,
+                                style: TextStyle(
+                                  color: colors.text,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w400,
                                 ),
@@ -308,20 +313,20 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
                             ),
                             const SizedBox(width: 4),
                             if (settings.isFetchingAllowlist)
-                              const SizedBox(
+                              SizedBox(
                                 width: 14,
                                 height: 14,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 1.5,
                                   valueColor: AlwaysStoppedAnimation<Color>(
-                                    BrowserConfig.accentColor,
+                                    colors.accent,
                                   ),
                                 ),
                               )
                             else
-                              const Icon(
+                              Icon(
                                 Icons.arrow_drop_down,
-                                color: BrowserConfig.textColor,
+                                color: colors.text,
                                 size: 20,
                               ),
                           ],

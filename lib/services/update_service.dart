@@ -4,7 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../models/browser_config.dart';
+import '../theme/app_colors.dart';
 import '../widgets/release_notes_view.dart';
 
 /// Checks GitHub Releases for a newer app version and prompts the user to update.
@@ -48,15 +48,16 @@ class UpdateService {
         context: context,
         barrierDismissible: false,
         builder: (BuildContext dialogContext) {
+          final AppColors colors = dialogContext.colors;
           return PopScope(
             canPop: false,
             child: AlertDialog(
-              backgroundColor: BrowserConfig.cardColor,
+              backgroundColor: colors.card,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Text(
+              title: Text(
                 'New update available',
                 style: TextStyle(
-                  color: BrowserConfig.textColor,
+                  color: colors.text,
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                 ),
@@ -69,15 +70,15 @@ class UpdateService {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text(
+                  child: Text(
                     'Use current version',
-                    style: TextStyle(color: Colors.white70),
+                    style: TextStyle(color: colors.textSecondary),
                   ),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: BrowserConfig.accentColor,
-                    foregroundColor: Colors.black,
+                    backgroundColor: colors.accent,
+                    foregroundColor: colors.onAccent,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: () async {
@@ -92,12 +93,14 @@ class UpdateService {
                       launched = false;
                     }
                     if (!launched && context.mounted) {
+                      final AppColors errorColors = context.colors;
                       messenger.showSnackBar(
-                        const SnackBar(
+                        SnackBar(
                           content: Text(
                             "Couldn't open the download link. Please try again or download it from the GitHub releases page.",
+                            style: TextStyle(color: errorColors.onAccent),
                           ),
-                          backgroundColor: BrowserConfig.errorColor,
+                          backgroundColor: errorColors.error,
                         ),
                       );
                     }
@@ -179,6 +182,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
 
   @override
   Widget build(BuildContext context) {
+    final AppColors colors = context.colors;
     final double maxNotesHeight = MediaQuery.of(context).size.height * 0.45;
 
     return Column(
@@ -187,8 +191,8 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
       children: [
         Text(
           'Latest version: ${widget.latestVersion}',
-          style: const TextStyle(
-            color: BrowserConfig.accentColor,
+          style: TextStyle(
+            color: colors.accent,
             fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
@@ -196,7 +200,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
         const SizedBox(height: 4),
         Text(
           'Current version: ${widget.currentVersion}',
-          style: const TextStyle(color: Colors.white70, fontSize: 13),
+          style: TextStyle(color: colors.textSecondary, fontSize: 13),
         ),
         if (widget.releaseNotes.isNotEmpty) ...[
           const SizedBox(height: 12),
@@ -214,10 +218,10 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Release notes:',
                           style: TextStyle(
-                            color: BrowserConfig.textColor,
+                            color: colors.text,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),

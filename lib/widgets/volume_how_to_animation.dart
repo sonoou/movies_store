@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../models/browser_config.dart';
+import '../theme/app_colors.dart';
 
 class VolumeHowToAnimation extends StatefulWidget {
   final String mode;
@@ -71,6 +71,8 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
 
   @override
   Widget build(BuildContext context) {
+    final AppColors colors = context.colors;
+    final bool isLight = Theme.of(context).brightness == Brightness.light;
     final bool isSliderMode = widget.mode != 'POSITION';
     final String caption = isSliderMode
         ? 'Tap the volume button, then drag the slider'
@@ -85,16 +87,16 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.12),
+              color: colors.border,
               width: 1,
             ),
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [
-                BrowserConfig.backgroundColor,
-                BrowserConfig.cardColor,
-                BrowserConfig.primaryColor.withValues(alpha: 0.55),
+                colors.background,
+                colors.card,
+                colors.border.withValues(alpha: 0.55),
               ],
             ),
           ),
@@ -106,7 +108,7 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
                 child: Icon(
                   Icons.play_arrow_rounded,
                   size: 64,
-                  color: Colors.white.withValues(alpha: 0.06),
+                  color: colors.text.withValues(alpha: 0.08),
                 ),
               ),
               AnimatedBuilder(
@@ -117,8 +119,8 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
                       final Size size = constraints.biggest;
                       final double t = _controller.value;
                       return isSliderMode
-                          ? _buildSliderScene(size, t)
-                          : _buildPositionScene(size, t);
+                          ? _buildSliderScene(size, t, colors, isLight)
+                          : _buildPositionScene(size, t, colors, isLight);
                     },
                   );
                 },
@@ -132,8 +134,8 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
           textAlign: TextAlign.center,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Colors.white70,
+          style: TextStyle(
+            color: colors.textSecondary,
             fontSize: 12,
           ),
         ),
@@ -141,7 +143,12 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
     );
   }
 
-  Widget _buildSliderScene(Size size, double t) {
+  Widget _buildSliderScene(
+    Size size,
+    double t,
+    AppColors colors,
+    bool isLight,
+  ) {
     const double btnSize = 40.0;
     final double btnX = size.width * 0.5 - btnSize / 2.0;
     final double btnY = size.height - btnSize - 14.0;
@@ -152,14 +159,6 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
     final double sliderBottom = sliderTop + sliderHeight;
     final double trackCenterX = btnCenter.dx;
 
-    // Timeline (0.0 -> 1.0 over 4.5s):
-    // 0.00 - 0.16: finger moves to button
-    // 0.16 - 0.26: tap button (scale down + ripple)
-    // 0.24 - 0.36: slider fades in
-    // 0.36 - 0.46: finger moves onto slider thumb at bottom (100%)
-    // 0.46 - 0.72: finger drags thumb up (100% -> 300%)
-    // 0.72 - 0.86: hold
-    // 0.86 - 1.00: slider & finger fade out
     final double moveIn = Curves.easeInOut.transform(_seg(t, 0.0, 0.16));
     final double tapPhase = _seg(t, 0.16, 0.26);
     final double tapPress = math.sin(tapPhase * math.pi);
@@ -179,7 +178,6 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
     final int percent = (100 + (200 * dragProgress)).round();
     final double thumbY = sliderBottom - thumbNorm * sliderHeight;
 
-    // Finger position
     final Offset startPos = Offset(btnCenter.dx + 48.0, btnCenter.dy - 8.0);
     Offset fingerPos;
     double fingerOpacity = 1.0;
@@ -214,7 +212,7 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: BrowserConfig.accentColor.withValues(alpha: rippleOpacity),
+                    color: colors.accent.withValues(alpha: rippleOpacity),
                     width: 2.0,
                   ),
                 ),
@@ -235,7 +233,9 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
                 child: CustomPaint(
                   painter: _DemoVerticalSliderPainter(
                     norm: thumbNorm,
-                    accentColor: BrowserConfig.accentColor,
+                    accentColor: colors.accent,
+                    inactiveTrackColor: colors.text.withValues(alpha: 0.30),
+                    thumbBorderColor: colors.onAccent.withValues(alpha: 0.35),
                   ),
                 ),
               ),
@@ -252,6 +252,8 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
               size: btnSize,
               percent: percent,
               isBoosted: isBoosted,
+              colors: colors,
+              isLight: isLight,
             ),
           ),
         ),
@@ -263,26 +265,25 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
             top: fingerPos.dy - 2.0,
             child: Opacity(
               opacity: fingerOpacity.clamp(0.0, 1.0),
-              child: _buildFingerIcon(),
+              child: _buildFingerIcon(colors, isLight),
             ),
           ),
       ],
     );
   }
 
-  Widget _buildPositionScene(Size size, double t) {
+  Widget _buildPositionScene(
+    Size size,
+    double t,
+    AppColors colors,
+    bool isLight,
+  ) {
     const double btnSize = 40.0;
     const double topY = 18.0;
     final double bottomY = size.height - btnSize - 18.0;
     final double trackX = size.width * 0.5;
     final double btnX = trackX - btnSize / 2.0;
 
-    // Timeline (0.0 -> 1.0 over 4.5s):
-    // 0.00 - 0.14: finger fades in and moves onto bottom button (100%)
-    // 0.14 - 0.44: drag up to ~300%
-    // 0.44 - 0.58: hold at ~300%
-    // 0.58 - 0.86: drag back down to 100%
-    // 0.86 - 1.00: rest / finger fade out
     final double upProgress = Curves.easeInOutCubic.transform(_seg(t, 0.14, 0.44));
     final double downProgress = Curves.easeInOutCubic.transform(_seg(t, 0.58, 0.86));
 
@@ -329,9 +330,9 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
           left: trackX - 1.5,
           top: topY + btnSize / 2.0,
           bottom: size.height - (bottomY + btnSize / 2.0),
-          child: const CustomPaint(
-            size: Size(3.0, double.infinity),
-            painter: _DottedTrackPainter(),
+          width: 3.0,
+          child: CustomPaint(
+            painter: _DottedTrackPainter(color: colors.textHint),
           ),
         ),
 
@@ -339,10 +340,10 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
         Positioned(
           left: trackX + btnSize / 2.0 + 10.0,
           top: topY + btnSize / 2.0 - 8.0,
-          child: const Text(
+          child: Text(
             '400%',
             style: TextStyle(
-              color: Colors.white60,
+              color: colors.textSecondary,
               fontSize: 11,
               fontWeight: FontWeight.w600,
             ),
@@ -353,10 +354,10 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
         Positioned(
           left: trackX + btnSize / 2.0 + 10.0,
           top: bottomY + btnSize / 2.0 - 8.0,
-          child: const Text(
+          child: Text(
             '100%',
             style: TextStyle(
-              color: Colors.white60,
+              color: colors.textSecondary,
               fontSize: 11,
               fontWeight: FontWeight.w600,
             ),
@@ -373,6 +374,8 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
               size: btnSize,
               percent: percent,
               isBoosted: isBoosted,
+              colors: colors,
+              isLight: isLight,
             ),
           ),
         ),
@@ -384,7 +387,7 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
             top: fingerPos.dy - 2.0,
             child: Opacity(
               opacity: fingerOpacity.clamp(0.0, 1.0),
-              child: _buildFingerIcon(),
+              child: _buildFingerIcon(colors, isLight),
             ),
           ),
       ],
@@ -395,25 +398,28 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
     required double size,
     required int percent,
     required bool isBoosted,
+    required AppColors colors,
+    required bool isLight,
   }) {
-    final Color fgColor =
-        isBoosted ? BrowserConfig.accentColor : BrowserConfig.textColor;
+    final Color fillColor = (isBoosted ? colors.accent : colors.card)
+        .withValues(alpha: 0.92);
+    final Color fgColor = isBoosted ? colors.onAccent : colors.text;
 
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: BrowserConfig.cardColor.withValues(alpha: 0.92),
+        color: fillColor,
         shape: BoxShape.circle,
         border: Border.all(
-          color: isBoosted ? BrowserConfig.accentColor : Colors.white30,
+          color: colors.accent,
           width: 1.5,
         ),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Colors.black45,
+            color: Colors.black.withValues(alpha: isLight ? 0.18 : 0.45),
             blurRadius: 6,
-            offset: Offset(0, 2),
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -446,22 +452,18 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
     );
   }
 
-  Widget _buildFingerIcon() {
-    return Container(
-      decoration: const BoxDecoration(
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black54,
-            blurRadius: 6,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: const Icon(
-        Icons.touch_app_rounded,
-        color: BrowserConfig.textColor,
-        size: 24,
-      ),
+  Widget _buildFingerIcon(AppColors colors, bool isLight) {
+    return Icon(
+      Icons.touch_app_rounded,
+      color: colors.text,
+      size: 24,
+      shadows: [
+        Shadow(
+          color: Colors.black.withValues(alpha: isLight ? 0.18 : 0.54),
+          blurRadius: 6,
+          offset: const Offset(0, 2),
+        ),
+      ],
     );
   }
 }
@@ -469,10 +471,14 @@ class _VolumeHowToAnimationState extends State<VolumeHowToAnimation>
 class _DemoVerticalSliderPainter extends CustomPainter {
   final double norm;
   final Color accentColor;
+  final Color inactiveTrackColor;
+  final Color thumbBorderColor;
 
   const _DemoVerticalSliderPainter({
     required this.norm,
     required this.accentColor,
+    required this.inactiveTrackColor,
+    required this.thumbBorderColor,
   });
 
   @override
@@ -491,7 +497,7 @@ class _DemoVerticalSliderPainter extends CustomPainter {
       ),
       const Radius.circular(3),
     );
-    canvas.drawRRect(bgTrack, Paint()..color = Colors.white30);
+    canvas.drawRRect(bgTrack, Paint()..color = inactiveTrackColor);
 
     final double thumbY = bottomPad - norm.clamp(0.0, 1.0) * trackHeight;
     final RRect activeTrack = RRect.fromRectAndRadius(
@@ -514,7 +520,7 @@ class _DemoVerticalSliderPainter extends CustomPainter {
       Offset(cx, thumbY),
       8.0,
       Paint()
-        ..color = Colors.white24
+        ..color = thumbBorderColor
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0,
     );
@@ -522,17 +528,22 @@ class _DemoVerticalSliderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _DemoVerticalSliderPainter oldDelegate) {
-    return oldDelegate.norm != norm || oldDelegate.accentColor != accentColor;
+    return oldDelegate.norm != norm ||
+        oldDelegate.accentColor != accentColor ||
+        oldDelegate.inactiveTrackColor != inactiveTrackColor ||
+        oldDelegate.thumbBorderColor != thumbBorderColor;
   }
 }
 
 class _DottedTrackPainter extends CustomPainter {
-  const _DottedTrackPainter();
+  final Color color;
+
+  const _DottedTrackPainter({required this.color});
 
   @override
   void paint(Canvas canvas, Size size) {
     final Paint paint = Paint()
-      ..color = Colors.white38
+      ..color = color
       ..strokeWidth = 2.0
       ..strokeCap = StrokeCap.round;
 
@@ -549,5 +560,6 @@ class _DottedTrackPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DottedTrackPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _DottedTrackPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

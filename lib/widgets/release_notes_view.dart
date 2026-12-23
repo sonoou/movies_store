@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../models/browser_config.dart';
+import '../theme/app_colors.dart';
 
 /// Lightweight Markdown renderer for GitHub release notes without external dependencies.
 class ReleaseNotesView extends StatelessWidget {
@@ -10,11 +10,6 @@ class ReleaseNotesView extends StatelessWidget {
     super.key,
     required this.notes,
   });
-
-  static const TextStyle _bodyStyle = TextStyle(
-    color: Colors.white70,
-    fontSize: 13,
-  );
 
   static final RegExp _leadingIndentPattern = RegExp(r'^[ \t]+');
   static final RegExp _headingPattern = RegExp(r'^(#{1,3})\s+(.*)$');
@@ -27,8 +22,14 @@ class ReleaseNotesView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppColors colors = context.colors;
+    final TextStyle bodyStyle = TextStyle(
+      color: colors.textSecondary,
+      fontSize: 13,
+    );
+
     try {
-      final List<Widget> widgets = _buildBlocks(notes);
+      final List<Widget> widgets = _buildBlocks(notes, colors, bodyStyle);
       if (widgets.isEmpty) {
         return const SizedBox.shrink();
       }
@@ -38,11 +39,15 @@ class ReleaseNotesView extends StatelessWidget {
         children: widgets,
       );
     } catch (_) {
-      return Text(notes, style: _bodyStyle);
+      return Text(notes, style: bodyStyle);
     }
   }
 
-  List<Widget> _buildBlocks(String rawNotes) {
+  List<Widget> _buildBlocks(
+    String rawNotes,
+    AppColors colors,
+    TextStyle bodyStyle,
+  ) {
     final List<Widget> blocks = [];
     final List<String> lines = rawNotes
         .replaceAll('\r\n', '\n')
@@ -74,7 +79,7 @@ class ReleaseNotesView extends StatelessWidget {
           _ => 14,
         };
         final TextStyle headingStyle = TextStyle(
-          color: BrowserConfig.textColor,
+          color: colors.text,
           fontSize: fontSize,
           fontWeight: FontWeight.bold,
         );
@@ -83,7 +88,9 @@ class ReleaseNotesView extends StatelessWidget {
           Padding(
             padding: EdgeInsets.only(top: blocks.isEmpty ? 0 : 8, bottom: 3),
             child: Text.rich(
-              TextSpan(children: _parseInlineSpans(headingText, headingStyle)),
+              TextSpan(
+                children: _parseInlineSpans(headingText, headingStyle, colors),
+              ),
             ),
           ),
         );
@@ -98,13 +105,15 @@ class ReleaseNotesView extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 14,
-                  child: Text('•', style: _bodyStyle),
+                  child: Text('•', style: bodyStyle),
                 ),
                 Expanded(
                   child: Text.rich(
-                    TextSpan(children: _parseInlineSpans(itemText, _bodyStyle)),
+                    TextSpan(
+                      children: _parseInlineSpans(itemText, bodyStyle, colors),
+                    ),
                   ),
                 ),
               ],
@@ -118,7 +127,7 @@ class ReleaseNotesView extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(bottom: 2),
           child: Text.rich(
-            TextSpan(children: _parseInlineSpans(line, _bodyStyle)),
+            TextSpan(children: _parseInlineSpans(line, bodyStyle, colors)),
           ),
         ),
       );
@@ -133,7 +142,8 @@ class ReleaseNotesView extends StatelessWidget {
 
   List<InlineSpan> _parseInlineSpans(
     String text,
-    TextStyle baseStyle, {
+    TextStyle baseStyle,
+    AppColors colors, {
     bool allowBold = true,
   }) {
     final List<InlineSpan> spans = [];
@@ -147,7 +157,9 @@ class ReleaseNotesView extends StatelessWidget {
 
       if (allowBold && match.group(1) != null) {
         final TextStyle boldStyle = baseStyle.copyWith(fontWeight: FontWeight.bold);
-        spans.addAll(_parseInlineSpans(match.group(1)!, boldStyle, allowBold: false));
+        spans.addAll(
+          _parseInlineSpans(match.group(1)!, boldStyle, colors, allowBold: false),
+        );
       } else {
         final String? codeText = allowBold ? match.group(2) : match.group(1);
         final String? linkLabel = allowBold ? match.group(3) : match.group(2);
@@ -158,7 +170,7 @@ class ReleaseNotesView extends StatelessWidget {
               text: codeText,
               style: baseStyle.copyWith(
                 fontFamily: 'monospace',
-                backgroundColor: Colors.white.withValues(alpha: 0.12),
+                backgroundColor: colors.text.withValues(alpha: 0.12),
               ),
             ),
           );

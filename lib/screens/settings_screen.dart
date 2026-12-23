@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../models/browser_config.dart';
 import '../models/browser_settings.dart';
+import '../theme/app_colors.dart';
 import '../widgets/menu_how_to_animation.dart';
 import '../widgets/volume_how_to_animation.dart';
 
@@ -11,29 +11,32 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = Provider.of<BrowserSettings>(context);
+    final AppColors colors = context.colors;
 
     return Scaffold(
-      backgroundColor: BrowserConfig.backgroundColor,
+      backgroundColor: colors.background,
       appBar: AppBar(
-        backgroundColor: BrowserConfig.primaryColor,
-        title: const Text(
+        backgroundColor: colors.card,
+        surfaceTintColor: Colors.transparent,
+        title: Text(
           'Settings',
-          style: TextStyle(color: BrowserConfig.textColor, fontWeight: FontWeight.bold),
+          style: TextStyle(color: colors.text, fontWeight: FontWeight.bold),
         ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: BrowserConfig.textColor),
+          icon: Icon(Icons.arrow_back, color: colors.text),
           onPressed: () => Navigator.pop(context),
         ),
-        elevation: 2,
+        elevation: 0,
       ),
       body: ListView(
         padding: const EdgeInsets.all(16.0),
         children: [
-          _buildSectionHeader('DISPLAY & IMMERSIVE', Icons.fullscreen),
+          _buildSectionHeader(colors, 'DISPLAY & IMMERSIVE', Icons.fullscreen),
           const SizedBox(height: 8),
 
           // Desktop Mode
           _buildSwitchTile(
+            colors: colors,
             title: 'Desktop Mode',
             value: settings.desktopMode,
             icon: Icons.desktop_windows,
@@ -44,6 +47,7 @@ class SettingsScreen extends StatelessWidget {
 
           // Landscape Auto-Hide Bars
           _buildSwitchTile(
+            colors: colors,
             title: 'Landscape Auto-Hide Bars',
             value: settings.hideBarsInLandscape,
             icon: Icons.landscape,
@@ -54,6 +58,7 @@ class SettingsScreen extends StatelessWidget {
 
           // Tilt Auto-Rotate
           _buildSwitchTile(
+            colors: colors,
             title: 'Tilt Auto-Rotate',
             value: settings.appAutoRotate,
             icon: Icons.screen_rotation,
@@ -64,6 +69,7 @@ class SettingsScreen extends StatelessWidget {
 
           // System UI Auto-Hide
           _buildSwitchTile(
+            colors: colors,
             title: 'System UI Auto-Hide',
             value: settings.autoHideSystemUi,
             icon: Icons.aspect_ratio,
@@ -74,17 +80,18 @@ class SettingsScreen extends StatelessWidget {
 
           // Auto-Hide Delay
           _buildCard(
+            colors: colors,
             child: ListTile(
-              leading: const Icon(Icons.timer, color: BrowserConfig.accentColor),
-              title: const Text(
+              leading: Icon(Icons.timer, color: colors.accent),
+              title: Text(
                 'Auto-Hide Delay',
-                style: TextStyle(color: BrowserConfig.textColor, fontWeight: FontWeight.w600, fontSize: 14),
+                style: TextStyle(color: colors.text, fontWeight: FontWeight.w600, fontSize: 14),
               ),
               trailing: DropdownButton<int>(
                 value: settings.autoHideDelaySeconds,
-                dropdownColor: BrowserConfig.cardColor,
+                dropdownColor: colors.card,
                 underline: const SizedBox(),
-                style: const TextStyle(color: BrowserConfig.accentColor, fontWeight: FontWeight.bold, fontSize: 14),
+                style: TextStyle(color: colors.accent, fontWeight: FontWeight.bold, fontSize: 14),
                 items: const [
                   DropdownMenuItem(value: 3, child: Text('3s')),
                   DropdownMenuItem(value: 5, child: Text('5s')),
@@ -104,17 +111,18 @@ class SettingsScreen extends StatelessWidget {
 
           // Refresh Rate
           _buildCard(
+            colors: colors,
             child: ListTile(
-              leading: const Icon(Icons.speed, color: BrowserConfig.accentColor),
-              title: const Text(
+              leading: Icon(Icons.speed, color: colors.accent),
+              title: Text(
                 'Refresh Rate',
-                style: TextStyle(color: BrowserConfig.textColor, fontWeight: FontWeight.w600, fontSize: 14),
+                style: TextStyle(color: colors.text, fontWeight: FontWeight.w600, fontSize: 14),
               ),
               trailing: DropdownButton<String>(
                 value: settings.fpsOption,
-                dropdownColor: BrowserConfig.cardColor,
+                dropdownColor: colors.card,
                 underline: const SizedBox(),
-                style: const TextStyle(color: BrowserConfig.accentColor, fontWeight: FontWeight.bold, fontSize: 14),
+                style: TextStyle(color: colors.accent, fontWeight: FontWeight.bold, fontSize: 14),
                 items: const [
                   DropdownMenuItem(value: 'MAX', child: Text('Max FPS')),
                   DropdownMenuItem(value: '60', child: Text('60 FPS')),
@@ -131,11 +139,12 @@ class SettingsScreen extends StatelessWidget {
           ),
 
           const SizedBox(height: 24),
-          _buildSectionHeader('MENU FLOATING BUTTON', Icons.touch_app),
+          _buildSectionHeader(colors, 'MENU FLOATING BUTTON', Icons.touch_app),
           const SizedBox(height: 8),
 
           // Control Method Card (Normal vs Brightness by Movement) + How-To Animation
           _buildControlMethodCard(
+            colors: colors,
             selectedMode: settings.menuControlMode,
             segments: const [
               ButtonSegment(
@@ -158,6 +167,7 @@ class SettingsScreen extends StatelessWidget {
 
           // Menu Button Size Slider
           _buildSizeSliderTile(
+            colors: colors,
             title: 'Size',
             value: settings.fabSize,
             icon: Icons.radio_button_checked,
@@ -168,6 +178,7 @@ class SettingsScreen extends StatelessWidget {
 
           // Menu Button Opacity Slider (0% - 100%)
           _buildSliderTile(
+            colors: colors,
             title: 'Opacity',
             value: settings.fabOpacity,
             icon: Icons.opacity,
@@ -175,11 +186,12 @@ class SettingsScreen extends StatelessWidget {
           ),
 
           const SizedBox(height: 24),
-          _buildSectionHeader('ROTATION FLOATING BUTTON', Icons.screen_rotation),
+          _buildSectionHeader(colors, 'ROTATION FLOATING BUTTON', Icons.screen_rotation),
           const SizedBox(height: 8),
 
           // Rotation Button Size Slider
           _buildSizeSliderTile(
+            colors: colors,
             title: 'Size',
             value: settings.rotationBtnSize,
             icon: Icons.crop_rotate,
@@ -190,6 +202,7 @@ class SettingsScreen extends StatelessWidget {
 
           // Rotation Button Opacity Slider (0% - 100%)
           _buildSliderTile(
+            colors: colors,
             title: 'Opacity',
             value: settings.rotationBtnOpacity,
             icon: Icons.opacity,
@@ -197,11 +210,12 @@ class SettingsScreen extends StatelessWidget {
           ),
 
           const SizedBox(height: 24),
-          _buildSectionHeader('VOLUME BOOSTER BUTTON', Icons.volume_up),
+          _buildSectionHeader(colors, 'VOLUME BOOSTER BUTTON', Icons.volume_up),
           const SizedBox(height: 8),
 
           // Control Method Card (Slider vs Button Movement) + How-To Animation
           _buildControlMethodCard(
+            colors: colors,
             selectedMode: settings.volumeControlMode,
             segments: const [
               ButtonSegment(
@@ -224,6 +238,7 @@ class SettingsScreen extends StatelessWidget {
 
           // Volume Button Size Slider
           _buildSizeSliderTile(
+            colors: colors,
             title: 'Button Size',
             value: settings.volumeBtnSize,
             icon: Icons.volume_up,
@@ -234,6 +249,7 @@ class SettingsScreen extends StatelessWidget {
 
           // Volume Button Opacity Slider (0% - 100%)
           _buildSliderTile(
+            colors: colors,
             title: 'Button Opacity',
             value: settings.volumeBtnOpacity,
             icon: Icons.opacity,
@@ -245,6 +261,7 @@ class SettingsScreen extends StatelessWidget {
 
             // Volume Slider Opacity Slider (0% - 100%)
             _buildSliderTile(
+              colors: colors,
               title: 'Slider Opacity',
               value: settings.volumeSliderOpacity,
               icon: Icons.tune,
@@ -255,6 +272,7 @@ class SettingsScreen extends StatelessWidget {
 
             // Slider Visibility Mode Card (Auto vs Manual)
             _buildCard(
+              colors: colors,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 child: Column(
@@ -262,12 +280,12 @@ class SettingsScreen extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.visibility, color: BrowserConfig.accentColor, size: 20),
+                        Icon(Icons.visibility, color: colors.accent, size: 20),
                         const SizedBox(width: 12),
-                        const Text(
+                        Text(
                           'Slider Mode',
                           style: TextStyle(
-                            color: BrowserConfig.textColor,
+                            color: colors.text,
                             fontWeight: FontWeight.w600,
                             fontSize: 14,
                           ),
@@ -288,22 +306,7 @@ class SettingsScreen extends StatelessWidget {
                           onSelectionChanged: (Set<String> newSelection) {
                             settings.setVolumeSliderMode(newSelection.first);
                           },
-                          style: ButtonStyle(
-                            visualDensity: VisualDensity.compact,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            backgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
-                              if (states.contains(WidgetState.selected)) {
-                                return BrowserConfig.accentColor.withValues(alpha: 0.25);
-                              }
-                              return Colors.transparent;
-                            }),
-                            foregroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
-                              if (states.contains(WidgetState.selected)) {
-                                return BrowserConfig.accentColor;
-                              }
-                              return Colors.white70;
-                            }),
-                          ),
+                          style: _segmentedStyle(colors),
                         ),
                       ],
                     ),
@@ -312,22 +315,22 @@ class SettingsScreen extends StatelessWidget {
                       Row(
                         children: [
                           const SizedBox(width: 32),
-                          const Expanded(
+                          Expanded(
                             child: Text(
                               'Auto-Hide Delay',
-                              style: TextStyle(color: Colors.white70, fontSize: 13),
+                              style: TextStyle(color: colors.textSecondary, fontSize: 13),
                             ),
                           ),
                           DropdownButton<int>(
                             value: settings.volumeSliderAutoDelay,
-                            dropdownColor: BrowserConfig.cardColor,
+                            dropdownColor: colors.card,
                             underline: const SizedBox(),
                             isDense: true,
-                            items: const [
-                              DropdownMenuItem(value: 3, child: Text('3s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
-                              DropdownMenuItem(value: 5, child: Text('5s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
-                              DropdownMenuItem(value: 7, child: Text('7s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
-                              DropdownMenuItem(value: 10, child: Text('10s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
+                            items: [
+                              DropdownMenuItem(value: 3, child: Text('3s', style: TextStyle(color: colors.text, fontSize: 13))),
+                              DropdownMenuItem(value: 5, child: Text('5s', style: TextStyle(color: colors.text, fontSize: 13))),
+                              DropdownMenuItem(value: 7, child: Text('7s', style: TextStyle(color: colors.text, fontSize: 13))),
+                              DropdownMenuItem(value: 10, child: Text('10s', style: TextStyle(color: colors.text, fontSize: 13))),
                             ],
                             onChanged: (val) {
                               if (val != null) settings.setVolumeSliderAutoDelay(val);
@@ -337,11 +340,11 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     ] else ...[
                       const SizedBox(height: 6),
-                      const Padding(
-                        padding: EdgeInsets.only(left: 32),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 32),
                         child: Text(
                           'Click to show and hide',
-                          style: TextStyle(color: Colors.white38, fontSize: 12),
+                          style: TextStyle(color: colors.textHint, fontSize: 12),
                         ),
                       ),
                     ],
@@ -352,10 +355,11 @@ class SettingsScreen extends StatelessWidget {
           ],
 
           const SizedBox(height: 24),
-          _buildSectionHeader('SLEEP TIMER (KILL APP)', Icons.timer_outlined),
+          _buildSectionHeader(colors, 'SLEEP TIMER (KILL APP)', Icons.timer_outlined),
           const SizedBox(height: 8),
 
           _buildCard(
+            colors: colors,
             child: Padding(
               padding: const EdgeInsets.all(16.0),
               child: Column(
@@ -364,20 +368,20 @@ class SettingsScreen extends StatelessWidget {
                   if (settings.isKillTimerActive) ...[
                     Row(
                       children: [
-                        const Icon(Icons.hourglass_top, color: BrowserConfig.accentColor, size: 22),
+                        Icon(Icons.hourglass_top, color: colors.accent, size: 22),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'App Closing In:',
-                                style: TextStyle(color: Colors.white70, fontSize: 12),
+                                style: TextStyle(color: colors.textSecondary, fontSize: 12),
                               ),
                               Text(
                                 settings.formattedKillTimerRemaining,
-                                style: const TextStyle(
-                                  color: BrowserConfig.accentColor,
+                                style: TextStyle(
+                                  color: colors.accent,
                                   fontSize: 22,
                                   fontWeight: FontWeight.bold,
                                   letterSpacing: 1.2,
@@ -388,8 +392,8 @@ class SettingsScreen extends StatelessWidget {
                         ),
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: BrowserConfig.errorColor,
-                            side: const BorderSide(color: BrowserConfig.errorColor),
+                            foregroundColor: colors.error,
+                            side: BorderSide(color: colors.error),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           ),
@@ -398,10 +402,10 @@ class SettingsScreen extends StatelessWidget {
                           onPressed: () {
                             settings.resetKillTimer();
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Kill timer cancelled'),
-                                backgroundColor: BrowserConfig.primaryColor,
-                                duration: Duration(seconds: 2),
+                              SnackBar(
+                                content: Text('Kill timer cancelled', style: TextStyle(color: colors.text)),
+                                backgroundColor: colors.card,
+                                duration: const Duration(seconds: 2),
                               ),
                             );
                           },
@@ -413,19 +417,19 @@ class SettingsScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(4),
                       child: LinearProgressIndicator(
                         value: settings.killTimerProgress,
-                        backgroundColor: Colors.white10,
-                        valueColor: const AlwaysStoppedAnimation(BrowserConfig.accentColor),
+                        backgroundColor: colors.border,
+                        valueColor: AlwaysStoppedAnimation(colors.accent),
                         minHeight: 5,
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const Divider(color: Colors.white10, height: 1),
+                    Divider(color: colors.border, height: 1),
                     const SizedBox(height: 12),
                   ],
 
-                  const Text(
+                  Text(
                     'Select Duration to Auto-Kill App:',
-                    style: TextStyle(color: BrowserConfig.textColor, fontSize: 13, fontWeight: FontWeight.w600),
+                    style: TextStyle(color: colors.text, fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 10),
 
@@ -435,55 +439,69 @@ class SettingsScreen extends StatelessWidget {
                     runSpacing: 8,
                     children: [
                       for (final minutes in [10, 20, 30, 40, 60])
-                        ChoiceChip(
-                          label: Text('${minutes}m'),
-                          selected: settings.selectedKillAppMinutes == minutes && settings.isKillTimerActive,
-                          selectedColor: BrowserConfig.accentColor,
-                          backgroundColor: BrowserConfig.backgroundColor,
-                          labelStyle: TextStyle(
-                            color: settings.selectedKillAppMinutes == minutes && settings.isKillTimerActive
-                                ? Colors.black
-                                : BrowserConfig.textColor,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                          onSelected: (selected) {
-                            if (selected) {
-                              settings.startKillTimer(minutes);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('App will close in $minutes minutes'),
-                                  backgroundColor: BrowserConfig.primaryColor,
-                                  duration: const Duration(seconds: 2),
-                                ),
-                              );
-                            } else {
-                              settings.resetKillTimer();
-                            }
+                        Builder(
+                          builder: (context) {
+                            final bool isSelected =
+                                settings.selectedKillAppMinutes == minutes &&
+                                    settings.isKillTimerActive;
+                            return ChoiceChip(
+                              label: Text('${minutes}m'),
+                              selected: isSelected,
+                              selectedColor: colors.accent,
+                              backgroundColor: colors.background,
+                              checkmarkColor: colors.onAccent,
+                              side: BorderSide(
+                                color: isSelected ? colors.accent : colors.border,
+                              ),
+                              labelStyle: TextStyle(
+                                color: isSelected ? colors.onAccent : colors.text,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                              ),
+                              onSelected: (selected) {
+                                if (selected) {
+                                  settings.startKillTimer(minutes);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'App will close in $minutes minutes',
+                                        style: TextStyle(color: colors.text),
+                                      ),
+                                      backgroundColor: colors.card,
+                                      duration: const Duration(seconds: 2),
+                                    ),
+                                  );
+                                } else {
+                                  settings.resetKillTimer();
+                                }
+                              },
+                            );
                           },
                         ),
                       ActionChip(
-                        avatar: const Icon(Icons.edit, size: 14, color: BrowserConfig.accentColor),
+                        avatar: Icon(Icons.edit, size: 14, color: colors.accent),
                         label: const Text('Custom'),
-                        backgroundColor: BrowserConfig.backgroundColor,
-                        labelStyle: const TextStyle(color: BrowserConfig.accentColor, fontWeight: FontWeight.bold, fontSize: 12),
+                        backgroundColor: colors.background,
+                        side: BorderSide(color: colors.border),
+                        labelStyle: TextStyle(color: colors.accent, fontWeight: FontWeight.bold, fontSize: 12),
                         onPressed: () => _showCustomTimerDialog(context, settings),
                       ),
                       if (settings.isKillTimerActive)
                         ActionChip(
-                          avatar: const Icon(Icons.close, size: 14, color: BrowserConfig.errorColor),
+                          avatar: Icon(Icons.close, size: 14, color: colors.error),
                           label: const Text('Reset'),
-                          backgroundColor: BrowserConfig.backgroundColor,
-                          labelStyle: const TextStyle(color: BrowserConfig.errorColor, fontWeight: FontWeight.bold, fontSize: 12),
+                          backgroundColor: colors.background,
+                          side: BorderSide(color: colors.error.withValues(alpha: 0.5)),
+                          labelStyle: TextStyle(color: colors.error, fontWeight: FontWeight.bold, fontSize: 12),
                           onPressed: () => settings.resetKillTimer(),
                         ),
                     ],
                   ),
 
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'A floating moveable countdown widget will appear on screen when timer is active.',
-                    style: TextStyle(color: Colors.white38, fontSize: 11),
+                    style: TextStyle(color: colors.textHint, fontSize: 11),
                   ),
                 ],
               ),
@@ -491,11 +509,12 @@ class SettingsScreen extends StatelessWidget {
           ),
 
           const SizedBox(height: 24),
-          _buildSectionHeader('ADBLOCK & PRIVACY', Icons.security),
+          _buildSectionHeader(colors, 'ADBLOCK & PRIVACY', Icons.security),
           const SizedBox(height: 8),
 
           // Ad Blocker
           _buildSwitchTile(
+            colors: colors,
             title: 'Ad Blocker',
             value: settings.adBlockerEnabled,
             icon: Icons.block,
@@ -506,6 +525,7 @@ class SettingsScreen extends StatelessWidget {
 
           // JavaScript
           _buildSwitchTile(
+            colors: colors,
             title: 'JavaScript',
             value: settings.javaScriptEnabled,
             icon: Icons.code,
@@ -513,24 +533,25 @@ class SettingsScreen extends StatelessWidget {
           ),
 
           const SizedBox(height: 24),
-          _buildSectionHeader('RESET & DATA', Icons.cleaning_services),
+          _buildSectionHeader(colors, 'RESET & DATA', Icons.cleaning_services),
           const SizedBox(height: 8),
 
           // Reset Protection Stats Card
           _buildCard(
+            colors: colors,
             child: ListTile(
-              leading: const Icon(Icons.refresh, color: BrowserConfig.errorColor),
-              title: const Text(
+              leading: Icon(Icons.refresh, color: colors.error),
+              title: Text(
                 'Reset Protection Stats',
-                style: TextStyle(color: BrowserConfig.textColor, fontWeight: FontWeight.w600, fontSize: 14),
+                style: TextStyle(color: colors.text, fontWeight: FontWeight.w600, fontSize: 14),
               ),
               onTap: () {
                 settings.resetAdCount();
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Protection stats reset!'),
-                    backgroundColor: BrowserConfig.primaryColor,
-                    duration: Duration(seconds: 2),
+                  SnackBar(
+                    content: Text('Protection stats reset!', style: TextStyle(color: colors.text)),
+                    backgroundColor: colors.card,
+                    duration: const Duration(seconds: 2),
                   ),
                 );
               },
@@ -538,10 +559,10 @@ class SettingsScreen extends StatelessWidget {
           ),
 
           const SizedBox(height: 32),
-          const Center(
+          Center(
             child: Text(
               'Secure Browser v1.1.0',
-              style: TextStyle(color: Colors.white38, fontSize: 12),
+              style: TextStyle(color: colors.textHint, fontSize: 12),
             ),
           ),
         ],
@@ -549,17 +570,37 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionHeader(String title, IconData icon) {
+  ButtonStyle _segmentedStyle(AppColors colors) {
+    return ButtonStyle(
+      visualDensity: VisualDensity.compact,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      backgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.selected)) return colors.accent;
+        return Colors.transparent;
+      }),
+      foregroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.selected)) return colors.onAccent;
+        return colors.textSecondary;
+      }),
+      iconColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.selected)) return colors.onAccent;
+        return colors.textSecondary;
+      }),
+      side: WidgetStatePropertyAll(BorderSide(color: colors.border)),
+    );
+  }
+
+  Widget _buildSectionHeader(AppColors colors, String title, IconData icon) {
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 4),
       child: Row(
         children: [
-          Icon(icon, size: 16, color: BrowserConfig.accentColor),
+          Icon(icon, size: 16, color: colors.accent),
           const SizedBox(width: 6),
           Text(
             title,
-            style: const TextStyle(
-              color: BrowserConfig.accentColor,
+            style: TextStyle(
+              color: colors.accent,
               fontSize: 12,
               fontWeight: FontWeight.bold,
               letterSpacing: 0.8,
@@ -570,30 +611,35 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildCard({required Widget child}) {
+  Widget _buildCard({required AppColors colors, required Widget child}) {
     return Container(
       decoration: BoxDecoration(
-        color: BrowserConfig.cardColor,
+        color: colors.card,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white12, width: 0.5),
+        border: Border.all(color: colors.border, width: 1.0),
       ),
       child: child,
     );
   }
 
   Widget _buildSwitchTile({
+    required AppColors colors,
     required String title,
     required bool value,
     required IconData icon,
     required ValueChanged<bool> onChanged,
   }) {
     return _buildCard(
+      colors: colors,
       child: SwitchListTile(
-        activeTrackColor: BrowserConfig.accentColor,
-        secondary: Icon(icon, color: BrowserConfig.accentColor),
+        activeTrackColor: colors.accent,
+        activeThumbColor: colors.onAccent,
+        inactiveThumbColor: colors.textHint,
+        inactiveTrackColor: colors.border,
+        secondary: Icon(icon, color: colors.accent),
         title: Text(
           title,
-          style: const TextStyle(color: BrowserConfig.textColor, fontWeight: FontWeight.w600, fontSize: 14),
+          style: TextStyle(color: colors.text, fontWeight: FontWeight.w600, fontSize: 14),
         ),
         value: value,
         onChanged: onChanged,
@@ -602,26 +648,28 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Widget _buildControlMethodCard({
+    required AppColors colors,
     required String selectedMode,
     required List<ButtonSegment<String>> segments,
     required ValueChanged<String> onChanged,
     required Widget animation,
   }) {
     return _buildCard(
+      colors: colors,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               children: [
-                Icon(Icons.tune, color: BrowserConfig.accentColor, size: 20),
-                SizedBox(width: 12),
+                Icon(Icons.tune, color: colors.accent, size: 20),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     'Control Method',
                     style: TextStyle(
-                      color: BrowserConfig.textColor,
+                      color: colors.text,
                       fontWeight: FontWeight.w600,
                       fontSize: 14,
                     ),
@@ -638,22 +686,7 @@ class SettingsScreen extends StatelessWidget {
                 onSelectionChanged: (Set<String> newSelection) {
                   onChanged(newSelection.first);
                 },
-                style: ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  backgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
-                    if (states.contains(WidgetState.selected)) {
-                      return BrowserConfig.accentColor.withValues(alpha: 0.25);
-                    }
-                    return Colors.transparent;
-                  }),
-                  foregroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
-                    if (states.contains(WidgetState.selected)) {
-                      return BrowserConfig.accentColor;
-                    }
-                    return Colors.white70;
-                  }),
-                ),
+                style: _segmentedStyle(colors),
               ),
             ),
             const SizedBox(height: 12),
@@ -668,6 +701,7 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Widget _buildSliderTile({
+    required AppColors colors,
     required String title,
     required double value,
     required IconData icon,
@@ -675,26 +709,27 @@ class SettingsScreen extends StatelessWidget {
   }) {
     final int percent = (value * 100).round();
     return _buildCard(
+      colors: colors,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
         child: Row(
           children: [
-            Icon(icon, color: BrowserConfig.accentColor),
+            Icon(icon, color: colors.accent),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
                 title,
-                style: const TextStyle(color: BrowserConfig.textColor, fontWeight: FontWeight.w600, fontSize: 14),
+                style: TextStyle(color: colors.text, fontWeight: FontWeight.w600, fontSize: 14),
               ),
             ),
             SizedBox(
               width: 130,
               child: SliderTheme(
                 data: SliderThemeData(
-                  activeTrackColor: BrowserConfig.accentColor,
-                  inactiveTrackColor: Colors.white24,
-                  thumbColor: BrowserConfig.accentColor,
-                  overlayColor: BrowserConfig.accentColor.withValues(alpha: 0.2),
+                  activeTrackColor: colors.accent,
+                  inactiveTrackColor: colors.border,
+                  thumbColor: colors.accent,
+                  overlayColor: colors.accent.withValues(alpha: 0.2),
                   trackHeight: 3.0,
                   thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.0),
                 ),
@@ -712,7 +747,7 @@ class SettingsScreen extends StatelessWidget {
               child: Text(
                 '$percent%',
                 textAlign: TextAlign.end,
-                style: const TextStyle(color: BrowserConfig.accentColor, fontWeight: FontWeight.bold, fontSize: 13),
+                style: TextStyle(color: colors.accent, fontWeight: FontWeight.bold, fontSize: 13),
               ),
             ),
           ],
@@ -722,6 +757,7 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Widget _buildSizeSliderTile({
+    required AppColors colors,
     required String title,
     required double value,
     required IconData icon,
@@ -731,26 +767,27 @@ class SettingsScreen extends StatelessWidget {
   }) {
     final int sizeDp = value.round();
     return _buildCard(
+      colors: colors,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
         child: Row(
           children: [
-            Icon(icon, color: BrowserConfig.accentColor),
+            Icon(icon, color: colors.accent),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
                 title,
-                style: const TextStyle(color: BrowserConfig.textColor, fontWeight: FontWeight.w600, fontSize: 14),
+                style: TextStyle(color: colors.text, fontWeight: FontWeight.w600, fontSize: 14),
               ),
             ),
             SizedBox(
               width: 120,
               child: SliderTheme(
                 data: SliderThemeData(
-                  activeTrackColor: BrowserConfig.accentColor,
-                  inactiveTrackColor: Colors.white24,
-                  thumbColor: BrowserConfig.accentColor,
-                  overlayColor: BrowserConfig.accentColor.withValues(alpha: 0.2),
+                  activeTrackColor: colors.accent,
+                  inactiveTrackColor: colors.border,
+                  thumbColor: colors.accent,
+                  overlayColor: colors.accent.withValues(alpha: 0.2),
                   trackHeight: 3.0,
                   thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.0),
                 ),
@@ -768,7 +805,7 @@ class SettingsScreen extends StatelessWidget {
               child: Text(
                 '${sizeDp}dp',
                 textAlign: TextAlign.end,
-                style: const TextStyle(color: BrowserConfig.accentColor, fontWeight: FontWeight.bold, fontSize: 13),
+                style: TextStyle(color: colors.accent, fontWeight: FontWeight.bold, fontSize: 13),
               ),
             ),
           ],
@@ -781,17 +818,18 @@ class SettingsScreen extends StatelessWidget {
     final TextEditingController controller = TextEditingController();
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
+        final AppColors colors = dialogContext.colors;
         return AlertDialog(
-          backgroundColor: BrowserConfig.cardColor,
+          backgroundColor: colors.card,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.timer_outlined, color: BrowserConfig.accentColor),
-              SizedBox(width: 8),
+              Icon(Icons.timer_outlined, color: colors.accent),
+              const SizedBox(width: 8),
               Text(
                 'Custom Kill Timer',
-                style: TextStyle(color: BrowserConfig.textColor, fontSize: 16, fontWeight: FontWeight.bold),
+                style: TextStyle(color: colors.text, fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ],
           ),
@@ -799,23 +837,23 @@ class SettingsScreen extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Enter duration in minutes to auto-close the app:',
-                style: TextStyle(color: Colors.white70, fontSize: 13),
+                style: TextStyle(color: colors.textSecondary, fontSize: 13),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: controller,
                 keyboardType: TextInputType.number,
                 autofocus: true,
-                style: const TextStyle(color: BrowserConfig.textColor, fontSize: 16, fontWeight: FontWeight.bold),
+                style: TextStyle(color: colors.text, fontSize: 16, fontWeight: FontWeight.bold),
                 decoration: InputDecoration(
                   hintText: 'e.g. 45',
-                  hintStyle: const TextStyle(color: Colors.white38),
+                  hintStyle: TextStyle(color: colors.textHint),
                   suffixText: 'mins',
-                  suffixStyle: const TextStyle(color: BrowserConfig.accentColor),
+                  suffixStyle: TextStyle(color: colors.accent),
                   filled: true,
-                  fillColor: BrowserConfig.backgroundColor,
+                  fillColor: colors.background,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none,
@@ -826,24 +864,27 @@ class SettingsScreen extends StatelessWidget {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text('Cancel', style: TextStyle(color: colors.textSecondary)),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: BrowserConfig.accentColor,
-                foregroundColor: Colors.black,
+                backgroundColor: colors.accent,
+                foregroundColor: colors.onAccent,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
               onPressed: () {
                 final int? minutes = int.tryParse(controller.text.trim());
                 if (minutes != null && minutes > 0) {
                   settings.startKillTimer(minutes);
-                  Navigator.pop(context);
+                  Navigator.pop(dialogContext);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('App will close in $minutes minutes'),
-                      backgroundColor: BrowserConfig.primaryColor,
+                      content: Text(
+                        'App will close in $minutes minutes',
+                        style: TextStyle(color: colors.text),
+                      ),
+                      backgroundColor: colors.card,
                       duration: const Duration(seconds: 2),
                     ),
                   );

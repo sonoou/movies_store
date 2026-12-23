@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../models/browser_config.dart';
 import '../models/browser_settings.dart';
+import '../theme/app_colors.dart';
 
 class BottomStatusBar extends StatelessWidget {
   final String pageTitle;
@@ -15,47 +15,48 @@ class BottomStatusBar extends StatelessWidget {
     final stats = settings.blockedStats;
     showModalBottomSheet(
       context: context,
-      backgroundColor: BrowserConfig.cardColor,
+      backgroundColor: context.colors.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) {
+      builder: (sheetContext) {
+        final AppColors colors = sheetContext.colors;
         return Padding(
           padding: const EdgeInsets.all(20.0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.shield, color: BrowserConfig.accentColor, size: 24),
-                  SizedBox(width: 8),
+                  Icon(Icons.shield, color: colors.accent, size: 24),
+                  const SizedBox(width: 8),
                   Text(
                     'Blocking Protection Stats',
                     style: TextStyle(
-                      color: BrowserConfig.textColor,
+                      color: colors.text,
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ],
               ),
-              const Divider(color: Colors.white24, height: 24),
-              _buildStatRow('Ads Blocked', stats['ads'] ?? 0, Icons.ad_units),
-              _buildStatRow('Trackers Blocked', stats['trackers'] ?? 0, Icons.track_changes),
-              _buildStatRow('Popups Blocked', stats['popups'] ?? 0, Icons.open_in_new_off),
-              _buildStatRow('Redirects Blocked', stats['redirects'] ?? 0, Icons.alt_route),
-              _buildStatRow('External Intents Blocked', stats['externalIntents'] ?? 0, Icons.launch),
+              Divider(color: colors.border, height: 24),
+              _buildStatRow(colors, 'Ads Blocked', stats['ads'] ?? 0, Icons.ad_units),
+              _buildStatRow(colors, 'Trackers Blocked', stats['trackers'] ?? 0, Icons.track_changes),
+              _buildStatRow(colors, 'Popups Blocked', stats['popups'] ?? 0, Icons.open_in_new_off),
+              _buildStatRow(colors, 'Redirects Blocked', stats['redirects'] ?? 0, Icons.alt_route),
+              _buildStatRow(colors, 'External Intents Blocked', stats['externalIntents'] ?? 0, Icons.launch),
               const SizedBox(height: 16),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
                   onPressed: () {
                     settings.resetAdCount();
-                    Navigator.pop(context);
+                    Navigator.pop(sheetContext);
                   },
-                  icon: const Icon(Icons.refresh, color: BrowserConfig.errorColor, size: 18),
-                  label: const Text('Reset Stats', style: TextStyle(color: BrowserConfig.errorColor)),
+                  icon: Icon(Icons.refresh, color: colors.error, size: 18),
+                  label: Text('Reset Stats', style: TextStyle(color: colors.error)),
                 ),
               ),
             ],
@@ -65,7 +66,7 @@ class BottomStatusBar extends StatelessWidget {
     );
   }
 
-  Widget _buildStatRow(String label, int value, IconData icon) {
+  Widget _buildStatRow(AppColors colors, String label, int value, IconData icon) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6.0),
       child: Row(
@@ -73,21 +74,22 @@ class BottomStatusBar extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, color: Colors.white70, size: 18),
+              Icon(icon, color: colors.textSecondary, size: 18),
               const SizedBox(width: 10),
-              Text(label, style: const TextStyle(color: Color(0xE6FFFFFF), fontSize: 14)),
+              Text(label, style: TextStyle(color: colors.text, fontSize: 14)),
             ],
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
             decoration: BoxDecoration(
-              color: BrowserConfig.primaryColor,
+              color: colors.background,
               borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colors.border, width: 0.5),
             ),
             child: Text(
               '$value',
-              style: const TextStyle(
-                color: BrowserConfig.textColor,
+              style: TextStyle(
+                color: colors.text,
                 fontWeight: FontWeight.bold,
                 fontSize: 13,
               ),
@@ -101,13 +103,14 @@ class BottomStatusBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = Provider.of<BrowserSettings>(context);
+    final AppColors colors = context.colors;
     final stats = settings.blockedStats;
     int totalBlocked = (stats['ads'] ?? 0) + (stats['popups'] ?? 0) + (stats['redirects'] ?? 0);
 
     return Container(
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      color: BrowserConfig.primaryColor,
+      color: colors.card,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -115,8 +118,8 @@ class BottomStatusBar extends StatelessWidget {
           Expanded(
             child: Text(
               pageTitle.isEmpty ? 'Secure Browser' : pageTitle,
-              style: const TextStyle(
-                color: BrowserConfig.textColor,
+              style: TextStyle(
+                color: colors.text,
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
               ),
@@ -133,14 +136,14 @@ class BottomStatusBar extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: BrowserConfig.cardColor,
+                color: colors.background,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white24, width: 0.5),
+                border: Border.all(color: colors.border, width: 0.8),
               ),
               child: Text(
                 '🛑 Blocked: $totalBlocked',
-                style: const TextStyle(
-                  color: BrowserConfig.textColor,
+                style: TextStyle(
+                  color: colors.text,
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
                 ),

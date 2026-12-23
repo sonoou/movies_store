@@ -1,15 +1,4 @@
-import 'package:flutter/material.dart';
-
 class BrowserConfig {
-  // UI Colors
-  static const Color primaryColor = Color(0xFF1A237E); // Dark Blue
-  static const Color backgroundColor = Color(0xFF0D0D1A); // Very Dark
-  static const Color cardColor = Color(0xFF1A1A2E); // Dark
-  static const Color textColor = Color(0xFFFFFFFF); // White
-  static const Color accentColor = Color(0xFF4CAF50); // Green
-  static const Color errorColor = Color(0xFFFF6B6B); // Red
-  static const Color warningColor = Color(0xFFFF9800); // Orange
-
   // App Constants
   static const String appName = 'Movies';
   static const String defaultHomepage = 'https://onlyflix.to/';
