@@ -117,4 +117,28 @@ class NativeAdblockBridge {
       await _channel.invokeMethod('setRefreshRate', {'fps': fps});
     } catch (_) {}
   }
+
+  /// Sets app window brightness override (0.0..1.0), or clears override when < 0
+  static Future<bool> setScreenBrightness(double level) async {
+    try {
+      final bool? result = await _channel.invokeMethod<bool>(
+        'setScreenBrightness',
+        {'level': level},
+      );
+      return result ?? true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Returns current window brightness or system brightness in 0.0..1.0
+  static Future<double> getSystemBrightness() async {
+    try {
+      final dynamic result = await _channel.invokeMethod<dynamic>('getSystemBrightness');
+      if (result is num) {
+        return result.toDouble().clamp(0.0, 1.0);
+      }
+    } catch (_) {}
+    return 0.5;
+  }
 }

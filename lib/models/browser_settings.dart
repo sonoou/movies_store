@@ -45,6 +45,11 @@ class BrowserSettings extends ChangeNotifier {
   static const String _keyFabOpacity = 'fab_opacity';
   static const String _keyRotationBtnOpacity = 'rotation_btn_opacity';
   static const String _keyVolumeBtnOpacity = 'volume_btn_opacity';
+  static const String _keyVolumeSliderOpacity = 'volume_slider_opacity';
+  static const String _keyVolumeSliderMode = 'volume_slider_mode';
+  static const String _keyVolumeSliderAutoDelay = 'volume_slider_auto_delay';
+  static const String _keyVolumeControlMode = 'volume_control_mode';
+  static const String _keyMenuControlMode = 'menu_control_mode';
   static const String _keyVolumeBoost = 'volume_boost';
   static const String _keyDesktopMode = 'desktop_mode';
   static const String _keyDomainVisitCounts = 'domain_visit_counts';
@@ -70,6 +75,11 @@ class BrowserSettings extends ChangeNotifier {
   double _fabOpacity = 0.9;
   double _rotationBtnOpacity = 0.95;
   double _volumeBtnOpacity = 0.9;
+  double _volumeSliderOpacity = 0.95;
+  String _volumeSliderMode = 'AUTO';
+  int _volumeSliderAutoDelay = 5;
+  String _volumeControlMode = 'SLIDER';
+  String _menuControlMode = 'NORMAL';
   int _volumeBoost = 100;
 
   // Kill App / Sleep Timer State
@@ -116,6 +126,11 @@ class BrowserSettings extends ChangeNotifier {
   double get fabOpacity => _fabOpacity;
   double get rotationBtnOpacity => _rotationBtnOpacity;
   double get volumeBtnOpacity => _volumeBtnOpacity;
+  double get volumeSliderOpacity => _volumeSliderOpacity;
+  String get volumeSliderMode => _volumeSliderMode;
+  int get volumeSliderAutoDelay => _volumeSliderAutoDelay;
+  String get volumeControlMode => _volumeControlMode;
+  String get menuControlMode => _menuControlMode;
   int get volumeBoost => _volumeBoost;
 
   // Kill App Timer Getters
@@ -184,6 +199,17 @@ class BrowserSettings extends ChangeNotifier {
       _fabOpacity = prefs.getDouble(_keyFabOpacity) ?? 0.9;
       _rotationBtnOpacity = prefs.getDouble(_keyRotationBtnOpacity) ?? 0.95;
       _volumeBtnOpacity = prefs.getDouble(_keyVolumeBtnOpacity) ?? 0.9;
+      _volumeSliderOpacity = prefs.getDouble(_keyVolumeSliderOpacity) ?? 0.95;
+      _volumeSliderMode = prefs.getString(_keyVolumeSliderMode) ?? 'AUTO';
+      _volumeSliderAutoDelay = prefs.getInt(_keyVolumeSliderAutoDelay) ?? 5;
+      final String? savedControlMode = prefs.getString(_keyVolumeControlMode);
+      _volumeControlMode =
+          (savedControlMode == 'SLIDER' || savedControlMode == 'POSITION')
+              ? savedControlMode!
+              : 'SLIDER';
+      final String? savedMenuMode = prefs.getString(_keyMenuControlMode);
+      _menuControlMode =
+          (savedMenuMode == 'BRIGHTNESS') ? 'BRIGHTNESS' : 'NORMAL';
       _volumeBoost = prefs.getInt(_keyVolumeBoost) ?? 100;
 
       final countsStr = prefs.getString(_keyDomainVisitCounts);
@@ -450,6 +476,43 @@ class BrowserSettings extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_keyVolumeBtnOpacity, opacity);
+  }
+
+  Future<void> setVolumeSliderOpacity(double opacity) async {
+    _volumeSliderOpacity = opacity;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_keyVolumeSliderOpacity, opacity);
+  }
+
+  Future<void> setVolumeSliderMode(String mode) async {
+    _volumeSliderMode = mode;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyVolumeSliderMode, mode);
+  }
+
+  Future<void> setVolumeSliderAutoDelay(int seconds) async {
+    _volumeSliderAutoDelay = seconds;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_keyVolumeSliderAutoDelay, seconds);
+  }
+
+  Future<void> setVolumeControlMode(String mode) async {
+    final String validated = (mode == 'POSITION') ? 'POSITION' : 'SLIDER';
+    _volumeControlMode = validated;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyVolumeControlMode, validated);
+  }
+
+  Future<void> setMenuControlMode(String mode) async {
+    final String validated = (mode == 'BRIGHTNESS') ? 'BRIGHTNESS' : 'NORMAL';
+    _menuControlMode = validated;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyMenuControlMode, validated);
   }
 
   /// Updates the in-memory boost and sends it to native without notifying listeners or writing prefs.

@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Display
 import android.view.OrientationEventListener
 import android.view.View
@@ -170,6 +171,44 @@ class MainActivity : FlutterActivity() {
                     val targetGainMb = ((boostPercent - 100) * 10).coerceIn(0, 3000)
                     setVolumeBoostGain(targetGainMb)
                     result.success(true)
+                }
+
+                "setScreenBrightness" -> {
+                    val levelArg = call.argument<Number>("level")?.toFloat() ?: -1.0f
+                    runOnUiThread {
+                        try {
+                            val params = window.attributes
+                            params.screenBrightness = if (levelArg >= 0.0f) {
+                                levelArg.coerceIn(0.0f, 1.0f)
+                            } else {
+                                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                            }
+                            window.attributes = params
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                        result.success(true)
+                    }
+                }
+
+                "getSystemBrightness" -> {
+                    runOnUiThread {
+                        val brightness = try {
+                            val windowBrightness = window.attributes.screenBrightness
+                            if (windowBrightness >= 0.0f) {
+                                windowBrightness.toDouble().coerceIn(0.0, 1.0)
+                            } else {
+                                val raw = Settings.System.getInt(
+                                    contentResolver,
+                                    Settings.System.SCREEN_BRIGHTNESS
+                                )
+                                (raw / 255.0).coerceIn(0.0, 1.0)
+                            }
+                        } catch (_: Exception) {
+                            0.5
+                        }
+                        result.success(brightness)
+                    }
                 }
 
                 else -> {

@@ -25,11 +25,15 @@ class BrowserScreen extends StatefulWidget {
   State<BrowserScreen> createState() => _BrowserScreenState();
 }
 
-class _BrowserScreenState extends State<BrowserScreen> {
+class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserver {
   static const String _keyFabX = 'fab_position_x';
   static const String _keyFabY = 'fab_position_y';
+  static const String _keyMenuFabT = 'menu_fab_t';
+  static const String _keyMenuFabXFrac = 'menu_fab_x_frac';
   static const String _keyVolFabT = 'vol_fab_t';
   static const String _keyVolFabXFrac = 'vol_fab_x_frac';
+  static const String _keyVolFabSliderXFrac = 'vol_fab_slider_x_frac';
+  static const String _keyVolFabSliderYFrac = 'vol_fab_slider_y_frac';
   static const String _keyTimerFabX = 'timer_fab_position_x';
   static const String _keyTimerFabY = 'timer_fab_position_y';
 
@@ -53,6 +57,14 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   // ValueNotifier for zero-lag smooth 120Hz Draggable Floating Menu Button
   final ValueNotifier<Offset?> _fabPosNotifier = ValueNotifier<Offset?>(null);
+  Offset? _savedNormalMenuPos;
+  double _menuT = 0.0;
+  double? _menuXFrac;
+  bool _menuFabLoaded = false;
+  String? _lastMenuControlMode;
+  int _menuModeSwitchSeq = 0;
+  DateTime? _lastBrightnessSentAt;
+  double? _lastSentBrightness;
   Offset _startFabOffset = Offset.zero;
   Offset _startFocalPoint = Offset.zero;
   bool _isDraggingFab = false;
@@ -60,10 +72,16 @@ class _BrowserScreenState extends State<BrowserScreen> {
   // ValueNotifier for zero-lag smooth 120Hz Draggable Floating Volume Button
   final ValueNotifier<Offset?> _volPosNotifier = ValueNotifier<Offset?>(null);
   final ValueNotifier<int> _appliedVolPercentNotifier = ValueNotifier<int>(100);
+  final ValueNotifier<double> _sliderTargetNotifier = ValueNotifier<double>(100.0);
   double _volT = 0.0;
   double? _volXFrac;
+  double? _sliderXFrac;
+  double? _sliderYFrac;
+  String? _lastVolumeControlMode;
   int _targetVolPercent = 100;
   Timer? _volRampTimer;
+  bool _showVolumeSlider = false;
+  Timer? _volumeSliderTimer;
   Offset _startVolOffset = Offset.zero;
   Offset _startVolFocalPoint = Offset.zero;
   bool _isDraggingVolFab = false;
@@ -85,6 +103,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initConnectivity();
     _initWebViewController();
     _loadFabPosition();
@@ -102,19 +121,32 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final settings = Provider.of<BrowserSettings>(context, listen: false);
+      if (settings.isInitialized && settings.menuControlMode == 'BRIGHTNESS') {
+        _sendBrightnessIfNeeded(_brightnessFromT(_menuT), force: true);
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _internalRotationTimer?.cancel();
     _volRampTimer?.cancel();
+    _volumeSliderTimer?.cancel();
     _fabPosNotifier.dispose();
     _volPosNotifier.dispose();
     _appliedVolPercentNotifier.dispose();
+    _sliderTargetNotifier.dispose();
     _timerFabPosNotifier.dispose();
     _autoHideTimer?.cancel();
     _connectivitySubscription.cancel();
     super.dispose();
   }
 
-  double _volTFromY(double y, Size screenSize, double btnSize) {
+  double _tFromY(double y, Size screenSize, double btnSize) {
     const double minY = 4.0;
     final double maxY = math.max(minY, screenSize.height - btnSize - 4.0);
     final double range = maxY - minY;
@@ -124,17 +156,70 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   int _volPercentFromT(double t) => 100 + (300 * t.clamp(0.0, 1.0)).round();
 
-  Offset _volOffsetFromFractions(double t, double? xFrac, Size screenSize, double btnSize) {
+  double _brightnessFromT(double t) =>
+      (0.05 + 0.95 * t.clamp(0.0, 1.0)).clamp(0.05, 1.0);
+
+  double _tFromBrightness(double level) =>
+      ((level - 0.05) / 0.95).clamp(0.0, 1.0);
+
+  void _sendBrightnessIfNeeded(double level, {bool force = false}) {
+    final double clamped = level.clamp(0.05, 1.0);
+    final DateTime now = DateTime.now();
+    if (!force) {
+      if (_lastBrightnessSentAt != null &&
+          now.difference(_lastBrightnessSentAt!).inMilliseconds < 30) {
+        return;
+      }
+      if (_lastSentBrightness != null &&
+          (clamped - _lastSentBrightness!).abs() + 1e-6 < 0.01) {
+        return;
+      }
+    }
+    _lastBrightnessSentAt = now;
+    _lastSentBrightness = clamped;
+    NativeAdblockBridge.setScreenBrightness(clamped);
+  }
+
+  Offset _offsetFromFractions(
+    double t,
+    double? xFrac,
+    Size screenSize,
+    double btnSize, {
+    required double defaultX,
+  }) {
     const double minY = 4.0;
     final double maxY = math.max(minY, screenSize.height - btnSize - 4.0);
     final double y = maxY - t.clamp(0.0, 1.0) * (maxY - minY);
-    final double rawX = xFrac != null ? xFrac * screenSize.width : 8.0;
+    final double rawX = xFrac != null ? xFrac * screenSize.width : defaultX;
     return _clampToScreen(Offset(rawX, y), screenSize, btnSize);
+  }
+
+  Offset _sliderOffsetFromFractions(double? xFrac, double? yFrac, Size screenSize, double btnSize) {
+    final double rawX = xFrac != null ? xFrac * screenSize.width : 8.0;
+    final double rawY = yFrac != null
+        ? yFrac * screenSize.height
+        : screenSize.height - btnSize - 90.0;
+    return _clampToScreen(Offset(rawX, rawY), screenSize, btnSize);
+  }
+
+  void _startVolumeSliderTimer() {
+    _volumeSliderTimer?.cancel();
+    final settings = Provider.of<BrowserSettings>(context, listen: false);
+    if (settings.volumeSliderMode == 'AUTO') {
+      _volumeSliderTimer = Timer(Duration(seconds: settings.volumeSliderAutoDelay), () {
+        if (mounted && _showVolumeSlider) {
+          setState(() {
+            _showVolumeSlider = false;
+          });
+        }
+      });
+    }
   }
 
   void _setTargetVolPercent(int target) {
     final int clamped = target.clamp(100, 400);
     _targetVolPercent = clamped;
+    _sliderTargetNotifier.value = clamped.toDouble();
     final int current = _appliedVolPercentNotifier.value;
 
     if (clamped == current) {
@@ -191,38 +276,200 @@ class _BrowserScreenState extends State<BrowserScreen> {
     return math.sqrt(dx * dx + dy * dy) < minDistance;
   }
 
-  void _pushOtherButtonsAwayFromVolume(
-    BrowserSettings settings,
-    Size screenSize,
-    Offset volPos,
-    double volSize,
-  ) {
-    final double menuSize = settings.fabSize;
-    final Offset defaultMenuPos = Offset(
-      screenSize.width - menuSize - 8.0,
-      screenSize.height - menuSize - 90.0,
+  Map<String, dynamic> _rotationObstacle(BrowserSettings settings, Size screenSize) {
+    final Offset rotPos = Offset(
+      screenSize.width - settings.rotationBtnSize - 16.0,
+      screenSize.height - settings.rotationBtnSize - 90.0,
     );
-    Offset menuPos = _clampToScreen(_fabPosNotifier.value ?? defaultMenuPos, screenSize, menuSize);
+    return {'pos': rotPos, 'size': settings.rotationBtnSize};
+  }
 
-    if (_buttonsOverlap(menuPos, menuSize, volPos, volSize)) {
-      final List<Map<String, dynamic>> obstacles = [
-        {'pos': volPos, 'size': volSize},
-      ];
-      if (_showInternalRotationButton) {
-        final Offset rotPos = Offset(
-          screenSize.width - settings.rotationBtnSize - 16.0,
-          screenSize.height - settings.rotationBtnSize - 90.0,
-        );
-        obstacles.add({'pos': rotPos, 'size': settings.rotationBtnSize});
+  double _resolveHorizontalFreeX({
+    required double currentX,
+    required double fixedY,
+    required double btnSize,
+    required List<Map<String, dynamic>> obstacles,
+    required Size screenSize,
+  }) {
+    const double minX = 4.0;
+    final double maxX = math.max(minX, screenSize.width - btnSize - 4.0);
+    final double clampedX = currentX.clamp(minX, maxX);
+
+    bool overlapsAny(double candX) {
+      final Offset candPos = Offset(candX, fixedY);
+      for (final obstacle in obstacles) {
+        if (_buttonsOverlap(
+          candPos,
+          btnSize,
+          obstacle['pos'] as Offset,
+          obstacle['size'] as double,
+        )) {
+          return true;
+        }
       }
-      menuPos = _resolveMultiCollision(
-        candidatePos: menuPos,
-        candidateSize: menuSize,
-        obstacles: obstacles,
-        screenSize: screenSize,
-      );
-      _fabPosNotifier.value = menuPos;
-      _saveFabPosition(menuPos.dx, menuPos.dy);
+      return false;
+    }
+
+    if (!overlapsAny(clampedX)) return clampedX;
+
+    final List<double> candidates = <double>[minX, maxX];
+    final double candCenterY = fixedY + btnSize / 2.0;
+
+    for (final obstacle in obstacles) {
+      final Offset obsPos = obstacle['pos'] as Offset;
+      final double obsSize = obstacle['size'] as double;
+      final double minDistance = (btnSize + obsSize) / 2.0 + 8.0;
+      final double obsCenterX = obsPos.dx + obsSize / 2.0;
+      final double obsCenterY = obsPos.dy + obsSize / 2.0;
+      final double dy = candCenterY - obsCenterY;
+
+      if (dy.abs() < minDistance) {
+        final double dxNeeded = math.sqrt(minDistance * minDistance - dy * dy);
+        final double leftX = obsCenterX - dxNeeded - btnSize / 2.0 - 0.05;
+        final double rightX = obsCenterX + dxNeeded - btnSize / 2.0 + 0.05;
+        if (leftX >= minX && leftX <= maxX) candidates.add(leftX);
+        if (rightX >= minX && rightX <= maxX) candidates.add(rightX);
+      }
+    }
+
+    double? bestX;
+    double bestDist = double.infinity;
+    for (final double candX in candidates) {
+      if (!overlapsAny(candX)) {
+        final double dist = (candX - clampedX).abs();
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestX = candX;
+        }
+      }
+    }
+
+    return bestX ?? clampedX;
+  }
+
+  void _resolveCollisionsAfterPositionDrag({
+    required BrowserSettings settings,
+    required Size screenSize,
+    required bool draggedIsMenu,
+    required Offset anchorPos,
+    required double anchorSize,
+  }) {
+    final List<Map<String, dynamic>> baseObstacles = [
+      {'pos': anchorPos, 'size': anchorSize},
+      if (_showInternalRotationButton) _rotationObstacle(settings, screenSize),
+    ];
+
+    late Offset partnerPos;
+    late double partnerSize;
+    bool partnerMoved = false;
+
+    if (draggedIsMenu) {
+      partnerSize = settings.volumeBtnSize;
+      if (settings.volumeControlMode == 'POSITION') {
+        partnerPos = _offsetFromFractions(
+          _volT,
+          _volXFrac,
+          screenSize,
+          partnerSize,
+          defaultX: 8.0,
+        );
+        if (_buttonsOverlap(partnerPos, partnerSize, anchorPos, anchorSize)) {
+          final double resolvedX = _resolveHorizontalFreeX(
+            currentX: partnerPos.dx,
+            fixedY: partnerPos.dy,
+            btnSize: partnerSize,
+            obstacles: baseObstacles,
+            screenSize: screenSize,
+          );
+          if ((resolvedX - partnerPos.dx).abs() > 0.01) {
+            final double xFrac = screenSize.width > 0
+                ? (resolvedX / screenSize.width).clamp(0.0, 1.0)
+                : 0.0;
+            _volXFrac = xFrac;
+            partnerPos = Offset(resolvedX, partnerPos.dy);
+            _volPosNotifier.value = partnerPos;
+            _saveVolFabXFrac(xFrac);
+            partnerMoved = true;
+          }
+        }
+      } else {
+        partnerPos = _clampToScreen(
+          _volPosNotifier.value ??
+              _sliderOffsetFromFractions(_sliderXFrac, _sliderYFrac, screenSize, partnerSize),
+          screenSize,
+          partnerSize,
+        );
+        if (_buttonsOverlap(partnerPos, partnerSize, anchorPos, anchorSize)) {
+          partnerPos = _resolveMultiCollision(
+            candidatePos: partnerPos,
+            candidateSize: partnerSize,
+            obstacles: baseObstacles,
+            screenSize: screenSize,
+          );
+          final double xFrac = screenSize.width > 0
+              ? (partnerPos.dx / screenSize.width).clamp(0.0, 1.0)
+              : 0.0;
+          final double yFrac = screenSize.height > 0
+              ? (partnerPos.dy / screenSize.height).clamp(0.0, 1.0)
+              : 0.0;
+          _sliderXFrac = xFrac;
+          _sliderYFrac = yFrac;
+          _volPosNotifier.value = partnerPos;
+          _saveVolFabSliderPosition(xFrac, yFrac);
+          partnerMoved = true;
+        }
+      }
+    } else {
+      partnerSize = settings.fabSize;
+      if (settings.menuControlMode == 'BRIGHTNESS') {
+        partnerPos = _offsetFromFractions(
+          _menuT,
+          _menuXFrac,
+          screenSize,
+          partnerSize,
+          defaultX: screenSize.width - partnerSize - 8.0,
+        );
+        if (_buttonsOverlap(partnerPos, partnerSize, anchorPos, anchorSize)) {
+          final double resolvedX = _resolveHorizontalFreeX(
+            currentX: partnerPos.dx,
+            fixedY: partnerPos.dy,
+            btnSize: partnerSize,
+            obstacles: baseObstacles,
+            screenSize: screenSize,
+          );
+          if ((resolvedX - partnerPos.dx).abs() > 0.01) {
+            final double xFrac = screenSize.width > 0
+                ? (resolvedX / screenSize.width).clamp(0.0, 1.0)
+                : 0.0;
+            _menuXFrac = xFrac;
+            partnerPos = Offset(resolvedX, partnerPos.dy);
+            _fabPosNotifier.value = partnerPos;
+            _saveMenuFabXFrac(xFrac);
+            partnerMoved = true;
+          }
+        }
+      } else {
+        final Offset defaultMenuPos = Offset(
+          screenSize.width - partnerSize - 8.0,
+          screenSize.height - partnerSize - 90.0,
+        );
+        partnerPos = _clampToScreen(
+          _fabPosNotifier.value ?? defaultMenuPos,
+          screenSize,
+          partnerSize,
+        );
+        if (_buttonsOverlap(partnerPos, partnerSize, anchorPos, anchorSize)) {
+          partnerPos = _resolveMultiCollision(
+            candidatePos: partnerPos,
+            candidateSize: partnerSize,
+            obstacles: baseObstacles,
+            screenSize: screenSize,
+          );
+          _fabPosNotifier.value = partnerPos;
+          _saveFabPosition(partnerPos.dx, partnerPos.dy);
+          partnerMoved = true;
+        }
+      }
     }
 
     if (settings.isKillTimerActive) {
@@ -234,22 +481,20 @@ class _BrowserScreenState extends State<BrowserScreen> {
         timerSize,
       );
 
-      if (_buttonsOverlap(timerPos, timerSize, volPos, volSize)) {
-        final List<Map<String, dynamic>> obstacles = [
-          {'pos': volPos, 'size': volSize},
-          {'pos': menuPos, 'size': menuSize},
+      final bool hitsAnchor =
+          _buttonsOverlap(timerPos, timerSize, anchorPos, anchorSize);
+      final bool hitsPartner =
+          partnerMoved && _buttonsOverlap(timerPos, timerSize, partnerPos, partnerSize);
+
+      if (hitsAnchor || hitsPartner) {
+        final List<Map<String, dynamic>> timerObstacles = [
+          ...baseObstacles,
+          {'pos': partnerPos, 'size': partnerSize},
         ];
-        if (_showInternalRotationButton) {
-          final Offset rotPos = Offset(
-            screenSize.width - settings.rotationBtnSize - 16.0,
-            screenSize.height - settings.rotationBtnSize - 90.0,
-          );
-          obstacles.add({'pos': rotPos, 'size': settings.rotationBtnSize});
-        }
         final Offset resolvedTimer = _resolveMultiCollision(
           candidatePos: timerPos,
           candidateSize: timerSize,
-          obstacles: obstacles,
+          obstacles: timerObstacles,
           screenSize: screenSize,
         );
         _timerFabPosNotifier.value = resolvedTimer;
@@ -307,15 +552,53 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Future<void> _loadFabPosition() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      double? savedX = prefs.getDouble(_keyFabX);
-      double? savedY = prefs.getDouble(_keyFabY);
-      if (savedX != null && savedY != null && mounted) {
-        _fabPosNotifier.value = Offset(savedX, savedY);
+      final double? savedX = prefs.getDouble(_keyFabX);
+      final double? savedY = prefs.getDouble(_keyFabY);
+      final double? savedMenuT = prefs.getDouble(_keyMenuFabT);
+      final double? savedMenuXFrac = prefs.getDouble(_keyMenuFabXFrac);
+      final String? savedMode = prefs.getString('menu_control_mode');
+      final String effectiveMode =
+          (savedMode == 'BRIGHTNESS') ? 'BRIGHTNESS' : 'NORMAL';
+      if (!mounted) return;
+
+      final Offset? normalPos =
+          (savedX != null && savedY != null) ? Offset(savedX, savedY) : null;
+
+      double initialMenuT = savedMenuT != null ? savedMenuT.clamp(0.0, 1.0) : 0.0;
+      if (effectiveMode == 'BRIGHTNESS') {
+        if (savedMenuT != null) {
+          _sendBrightnessIfNeeded(_brightnessFromT(initialMenuT), force: true);
+        } else {
+          final double sysBrightness =
+              await NativeAdblockBridge.getSystemBrightness();
+          if (!mounted) return;
+          initialMenuT = _tFromBrightness(sysBrightness);
+          _sendBrightnessIfNeeded(_brightnessFromT(initialMenuT), force: true);
+        }
       }
-    } catch (_) {}
+
+      if (!mounted) return;
+      setState(() {
+        _savedNormalMenuPos = normalPos;
+        _menuT = initialMenuT;
+        _menuXFrac = savedMenuXFrac?.clamp(0.0, 1.0);
+        if (effectiveMode == 'NORMAL' && normalPos != null) {
+          _fabPosNotifier.value = normalPos;
+        }
+        _lastMenuControlMode ??= effectiveMode;
+        _menuFabLoaded = true;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _menuFabLoaded = true;
+        });
+      }
+    }
   }
 
   Future<void> _saveFabPosition(double x, double y) async {
+    _savedNormalMenuPos = Offset(x, y);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble(_keyFabX, x);
@@ -323,18 +606,88 @@ class _BrowserScreenState extends State<BrowserScreen> {
     } catch (_) {}
   }
 
+  Future<void> _saveMenuFabBrightnessPosition(double t, double xFrac) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_keyMenuFabT, t.clamp(0.0, 1.0));
+      await prefs.setDouble(_keyMenuFabXFrac, xFrac.clamp(0.0, 1.0));
+    } catch (_) {}
+  }
+
+  Future<void> _saveMenuFabBrightnessT(double t) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_keyMenuFabT, t.clamp(0.0, 1.0));
+    } catch (_) {}
+  }
+
+  Future<void> _saveMenuFabXFrac(double xFrac) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_keyMenuFabXFrac, xFrac.clamp(0.0, 1.0));
+    } catch (_) {}
+  }
+
+  Future<void> _handleRuntimeMenuModeSwitch(String newMode) async {
+    if (newMode == 'BRIGHTNESS') {
+      final int seq = ++_menuModeSwitchSeq;
+      final double sysBrightness =
+          await NativeAdblockBridge.getSystemBrightness();
+      if (!mounted ||
+          seq != _menuModeSwitchSeq ||
+          _lastMenuControlMode != 'BRIGHTNESS') {
+        return;
+      }
+      final double derivedT = _tFromBrightness(sysBrightness);
+      final double appliedLevel = _brightnessFromT(derivedT);
+      await NativeAdblockBridge.setScreenBrightness(appliedLevel);
+      if (!mounted ||
+          seq != _menuModeSwitchSeq ||
+          _lastMenuControlMode != 'BRIGHTNESS') {
+        return;
+      }
+      _lastSentBrightness = appliedLevel;
+      _lastBrightnessSentAt = DateTime.now();
+      setState(() {
+        _menuT = derivedT;
+      });
+      await _saveMenuFabBrightnessT(derivedT);
+    } else {
+      ++_menuModeSwitchSeq;
+      await NativeAdblockBridge.setScreenBrightness(-1.0);
+      _lastSentBrightness = null;
+      _lastBrightnessSentAt = null;
+      if (!mounted) return;
+      setState(() {
+        _fabPosNotifier.value = _savedNormalMenuPos;
+      });
+    }
+  }
+
   Future<void> _loadVolFabPosition() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final double? savedT = prefs.getDouble(_keyVolFabT);
       final double? savedXFrac = prefs.getDouble(_keyVolFabXFrac);
+      final double? savedSliderXFrac = prefs.getDouble(_keyVolFabSliderXFrac);
+      final double? savedSliderYFrac = prefs.getDouble(_keyVolFabSliderYFrac);
+      final String? savedMode = prefs.getString('volume_control_mode');
+      final String effectiveMode =
+          (savedMode == 'POSITION') ? 'POSITION' : 'SLIDER';
+      final int savedBoost = (prefs.getInt('volume_boost') ?? 100).clamp(100, 400);
       if (!mounted) return;
 
       setState(() {
         _volT = savedT != null ? savedT.clamp(0.0, 1.0) : 0.0;
         _volXFrac = savedXFrac?.clamp(0.0, 1.0);
+        _sliderXFrac = savedSliderXFrac?.clamp(0.0, 1.0);
+        _sliderYFrac = savedSliderYFrac?.clamp(0.0, 1.0);
+        _lastVolumeControlMode ??= effectiveMode;
       });
-      _setTargetVolPercent(_volPercentFromT(_volT));
+
+      final int initialTarget =
+          effectiveMode == 'POSITION' ? _volPercentFromT(_volT) : savedBoost;
+      _setTargetVolPercent(initialTarget);
     } catch (_) {}
   }
 
@@ -343,6 +696,21 @@ class _BrowserScreenState extends State<BrowserScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble(_keyVolFabT, t.clamp(0.0, 1.0));
       await prefs.setDouble(_keyVolFabXFrac, xFrac.clamp(0.0, 1.0));
+    } catch (_) {}
+  }
+
+  Future<void> _saveVolFabXFrac(double xFrac) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_keyVolFabXFrac, xFrac.clamp(0.0, 1.0));
+    } catch (_) {}
+  }
+
+  Future<void> _saveVolFabSliderPosition(double xFrac, double yFrac) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_keyVolFabSliderXFrac, xFrac.clamp(0.0, 1.0));
+      await prefs.setDouble(_keyVolFabSliderYFrac, yFrac.clamp(0.0, 1.0));
     } catch (_) {}
   }
 
@@ -659,11 +1027,77 @@ class _BrowserScreenState extends State<BrowserScreen> {
     final settings = Provider.of<BrowserSettings>(context);
     final screenSize = MediaQuery.of(context).size;
     final padding = MediaQuery.of(context).padding;
-    final Offset computedVolOffset = _volOffsetFromFractions(_volT, _volXFrac, screenSize, settings.volumeBtnSize);
+    final bool isSliderMode = settings.volumeControlMode == 'SLIDER';
+    final bool isBrightnessMode = settings.menuControlMode == 'BRIGHTNESS';
+
+    if (settings.isInitialized) {
+      if (_lastVolumeControlMode == null) {
+        _lastVolumeControlMode = settings.volumeControlMode;
+      } else if (_lastVolumeControlMode != settings.volumeControlMode) {
+        _lastVolumeControlMode = settings.volumeControlMode;
+        _volumeSliderTimer?.cancel();
+        if (settings.volumeControlMode == 'POSITION') {
+          _volT = ((_targetVolPercent - 100) / 300.0).clamp(0.0, 1.0);
+        }
+        if (_showVolumeSlider) {
+          _showVolumeSlider = false;
+        }
+      }
+    }
+
+    if (settings.isInitialized && _menuFabLoaded) {
+      if (_lastMenuControlMode == null) {
+        _lastMenuControlMode = settings.menuControlMode;
+      } else if (_lastMenuControlMode != settings.menuControlMode) {
+        final String newMode = settings.menuControlMode;
+        _lastMenuControlMode = newMode;
+        if (newMode == 'BRIGHTNESS') {
+          final double startY =
+              (_fabPosNotifier.value?.dy ?? (screenSize.height - settings.fabSize - 90.0))
+                  .clamp(4.0, math.max(4.0, screenSize.height - settings.fabSize - 4.0));
+          _menuT = _tFromY(startY, screenSize, settings.fabSize);
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _handleRuntimeMenuModeSwitch(newMode);
+          }
+        });
+      }
+    }
+
+    final Offset computedVolOffset = isSliderMode
+        ? _sliderOffsetFromFractions(_sliderXFrac, _sliderYFrac, screenSize, settings.volumeBtnSize)
+        : _offsetFromFractions(
+            _volT,
+            _volXFrac,
+            screenSize,
+            settings.volumeBtnSize,
+            defaultX: 8.0,
+          );
     if (!_isDraggingVolFab && _volPosNotifier.value != computedVolOffset) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_isDraggingVolFab && _volPosNotifier.value != computedVolOffset) {
           _volPosNotifier.value = computedVolOffset;
+        }
+      });
+    }
+
+    final Offset? computedMenuOffset = isBrightnessMode
+        ? _offsetFromFractions(
+            _menuT,
+            _menuXFrac,
+            screenSize,
+            settings.fabSize,
+            defaultX: screenSize.width - settings.fabSize - 8.0,
+          )
+        : null;
+    if (isBrightnessMode &&
+        !_isDraggingFab &&
+        computedMenuOffset != null &&
+        _fabPosNotifier.value != computedMenuOffset) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_isDraggingFab && _fabPosNotifier.value != computedMenuOffset) {
+          _fabPosNotifier.value = computedMenuOffset;
         }
       });
     }
@@ -776,7 +1210,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
                   final double defaultMenuY = screenSize.height - fabSize - 90.0;
 
                   final rawOffset = pos ?? Offset(defaultMenuX, defaultMenuY);
-                  final fabOffset = _clampToScreen(rawOffset, screenSize, fabSize);
+                  final fabOffset = isBrightnessMode
+                      ? (_isDraggingFab
+                          ? _clampToScreen(pos ?? computedMenuOffset!, screenSize, fabSize)
+                          : computedMenuOffset!)
+                      : _clampToScreen(rawOffset, screenSize, fabSize);
 
                   return AnimatedPositioned(
                     duration: _isDraggingFab ? Duration.zero : const Duration(milliseconds: 150),
@@ -792,44 +1230,101 @@ class _BrowserScreenState extends State<BrowserScreen> {
                           setState(() {
                             _isDraggingFab = true;
                           });
-                          _startFabOffset = _fabPosNotifier.value ?? Offset(defaultMenuX, defaultMenuY);
+                          if (isBrightnessMode) {
+                            _startFabOffset = computedMenuOffset!;
+                            _fabPosNotifier.value = computedMenuOffset;
+                          } else {
+                            _startFabOffset = _fabPosNotifier.value ?? Offset(defaultMenuX, defaultMenuY);
+                          }
                           _startFocalPoint = details.focalPoint;
                         },
                         onScaleUpdate: (details) {
                           final delta = details.focalPoint - _startFocalPoint;
-                          var targetOffset = Offset(_startFabOffset.dx + delta.dx, _startFabOffset.dy + delta.dy);
-
-                          // Build obstacle list for physics collision solver
-                          final defaultVolPos = Offset(8.0, screenSize.height - fabSize - 90.0);
-                          final volPos = _clampToScreen(_volPosNotifier.value ?? defaultVolPos, screenSize, fabSize);
-
-                          final List<Map<String, dynamic>> obstacles = [
-                            {'pos': volPos, 'size': fabSize},
-                          ];
-
-                          if (_showInternalRotationButton) {
-                            final rotPos = Offset(screenSize.width - settings.rotationBtnSize - 16.0, screenSize.height - settings.rotationBtnSize - 90.0);
-                            obstacles.add({'pos': rotPos, 'size': settings.rotationBtnSize});
-                          }
-
-                          targetOffset = _resolveMultiCollision(
-                            candidatePos: targetOffset,
-                            candidateSize: fabSize,
-                            obstacles: obstacles,
-                            screenSize: screenSize,
+                          final Offset targetOffset = Offset(
+                            _startFabOffset.dx + delta.dx,
+                            _startFabOffset.dy + delta.dy,
                           );
 
-                          final currentOffset = _fabPosNotifier.value ?? targetOffset;
-                          final smoothedOffset = Offset.lerp(currentOffset, targetOffset, 0.55)!;
-                          _fabPosNotifier.value = smoothedOffset;
+                          if (isBrightnessMode) {
+                            final Offset clamped = _clampToScreen(targetOffset, screenSize, fabSize);
+                            _menuT = _tFromY(clamped.dy, screenSize, fabSize);
+                            _menuXFrac = screenSize.width > 0
+                                ? (clamped.dx / screenSize.width).clamp(0.0, 1.0)
+                                : 0.0;
+                            _fabPosNotifier.value = clamped;
+                            _sendBrightnessIfNeeded(_brightnessFromT(_menuT));
+                          } else {
+                            // Build obstacle list for physics collision solver
+                            final double volSize = settings.volumeBtnSize;
+                            final defaultVolPos = Offset(8.0, screenSize.height - volSize - 90.0);
+                            final volPos = _clampToScreen(_volPosNotifier.value ?? defaultVolPos, screenSize, volSize);
+
+                            final List<Map<String, dynamic>> obstacles = [
+                              {'pos': volPos, 'size': volSize},
+                            ];
+
+                            if (settings.isKillTimerActive) {
+                              final double timerSize = settings.fabSize.clamp(44.0, 58.0);
+                              const Offset defaultTimerPos = Offset(12.0, 64.0);
+                              final Offset timerPos = _clampToScreen(
+                                _timerFabPosNotifier.value ?? defaultTimerPos,
+                                screenSize,
+                                timerSize,
+                              );
+                              obstacles.add({'pos': timerPos, 'size': timerSize});
+                            }
+
+                            if (_showInternalRotationButton) {
+                              obstacles.add(_rotationObstacle(settings, screenSize));
+                            }
+
+                            final resolvedOffset = _resolveMultiCollision(
+                              candidatePos: targetOffset,
+                              candidateSize: fabSize,
+                              obstacles: obstacles,
+                              screenSize: screenSize,
+                            );
+
+                            final currentOffset = _fabPosNotifier.value ?? resolvedOffset;
+                            final smoothedOffset = Offset.lerp(currentOffset, resolvedOffset, 0.55)!;
+                            _fabPosNotifier.value = smoothedOffset;
+                          }
                         },
                         onScaleEnd: (details) {
-                          setState(() {
-                            _isDraggingFab = false;
-                          });
-                          final currentPos = _fabPosNotifier.value;
-                          if (currentPos != null) {
-                            _saveFabPosition(currentPos.dx, currentPos.dy);
+                          if (isBrightnessMode) {
+                            final Offset finalMenuPos = _offsetFromFractions(
+                              _menuT,
+                              _menuXFrac,
+                              screenSize,
+                              fabSize,
+                              defaultX: defaultMenuX,
+                            );
+                            final double finalXFrac = _menuXFrac ??
+                                (screenSize.width > 0
+                                    ? (finalMenuPos.dx / screenSize.width).clamp(0.0, 1.0)
+                                    : 0.0);
+                            _menuXFrac = finalXFrac;
+                            _fabPosNotifier.value = finalMenuPos;
+                            _sendBrightnessIfNeeded(_brightnessFromT(_menuT), force: true);
+                            _saveMenuFabBrightnessPosition(_menuT, finalXFrac);
+                            _resolveCollisionsAfterPositionDrag(
+                              settings: settings,
+                              screenSize: screenSize,
+                              draggedIsMenu: true,
+                              anchorPos: finalMenuPos,
+                              anchorSize: fabSize,
+                            );
+                            setState(() {
+                              _isDraggingFab = false;
+                            });
+                          } else {
+                            setState(() {
+                              _isDraggingFab = false;
+                            });
+                            final currentPos = _fabPosNotifier.value;
+                            if (currentPos != null) {
+                              _saveFabPosition(currentPos.dx, currentPos.dy);
+                            }
                           }
                         },
                         onTap: () {
@@ -921,7 +1416,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
                   ),
                 ),
 
-              // 6. Draggable Floating Volume Booster Control (vertical position sets boost 100%..400%)
+              // 6. Draggable Floating Volume Booster Control ('SLIDER' popup mode or 'POSITION' drag-to-boost mode)
               ValueListenableBuilder<Offset?>(
                 valueListenable: _volPosNotifier,
                 builder: (context, pos, child) {
@@ -929,121 +1424,222 @@ class _BrowserScreenState extends State<BrowserScreen> {
                   final Offset volOffset = _isDraggingVolFab
                       ? _clampToScreen(pos ?? computedVolOffset, screenSize, fabSize)
                       : computedVolOffset;
+                  final bool sliderAbove = volOffset.dy > 135.0;
+                  const double sliderW = 56.0;
+                  const double sliderH = 125.0;
+                  final double popupX = (volOffset.dx + (fabSize - sliderW) / 2.0)
+                      .clamp(4.0, math.max(4.0, screenSize.width - sliderW - 4.0));
+                  final double popupY = sliderAbove
+                      ? (volOffset.dy - sliderH - 1.0).clamp(4.0, double.infinity)
+                      : (volOffset.dy + fabSize + 1.0).clamp(4.0, math.max(4.0, screenSize.height - sliderH - 4.0));
 
-                  return AnimatedPositioned(
-                    duration: _isDraggingVolFab ? Duration.zero : const Duration(milliseconds: 150),
-                    curve: Curves.easeOutCubic,
-                    left: volOffset.dx,
-                    top: volOffset.dy,
-                    child: AnimatedScale(
-                      scale: _isDraggingVolFab ? 0.94 : 1.0,
-                      duration: const Duration(milliseconds: 120),
-                      curve: Curves.easeOut,
-                      child: GestureDetector(
-                        onScaleStart: (details) {
-                          setState(() {
-                            _isDraggingVolFab = true;
-                          });
-                          _startVolOffset = computedVolOffset;
-                          _startVolFocalPoint = details.focalPoint;
-                          _volPosNotifier.value = computedVolOffset;
-                        },
-                        onScaleUpdate: (details) {
-                          final Offset delta = details.focalPoint - _startVolFocalPoint;
-                          final Offset rawOffset = Offset(
-                            _startVolOffset.dx + delta.dx,
-                            _startVolOffset.dy + delta.dy,
-                          );
-                          final Offset clamped = _clampToScreen(rawOffset, screenSize, fabSize);
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      if (isSliderMode && _showVolumeSlider)
+                        Positioned(
+                          left: popupX,
+                          top: popupY,
+                          child: _buildVolumeSliderPopup(settings),
+                        ),
+                      AnimatedPositioned(
+                        duration: _isDraggingVolFab ? Duration.zero : const Duration(milliseconds: 150),
+                        curve: Curves.easeOutCubic,
+                        left: volOffset.dx,
+                        top: volOffset.dy,
+                        child: AnimatedScale(
+                          scale: _isDraggingVolFab ? 0.94 : 1.0,
+                          duration: const Duration(milliseconds: 120),
+                          curve: Curves.easeOut,
+                          child: GestureDetector(
+                            onScaleStart: (details) {
+                              setState(() {
+                                _isDraggingVolFab = true;
+                              });
+                              _startVolOffset = computedVolOffset;
+                              _startVolFocalPoint = details.focalPoint;
+                              _volPosNotifier.value = computedVolOffset;
+                            },
+                            onScaleUpdate: (details) {
+                              final Offset delta = details.focalPoint - _startVolFocalPoint;
+                              final Offset rawOffset = Offset(
+                                _startVolOffset.dx + delta.dx,
+                                _startVolOffset.dy + delta.dy,
+                              );
 
-                          _volT = _volTFromY(clamped.dy, screenSize, fabSize);
-                          _volXFrac = screenSize.width > 0
-                              ? (clamped.dx / screenSize.width).clamp(0.0, 1.0)
-                              : 0.0;
-                          _volPosNotifier.value = clamped;
-                          _setTargetVolPercent(_volPercentFromT(_volT));
-                        },
-                        onScaleEnd: (details) {
-                          final Offset finalVolPos = _volOffsetFromFractions(_volT, _volXFrac, screenSize, fabSize);
-                          final double finalXFrac = _volXFrac ??
-                              (screenSize.width > 0 ? (finalVolPos.dx / screenSize.width).clamp(0.0, 1.0) : 0.0);
+                              if (isSliderMode) {
+                                final double menuSize = settings.fabSize;
+                                final Offset defaultMenuPos = Offset(
+                                  screenSize.width - menuSize - 8.0,
+                                  screenSize.height - menuSize - 90.0,
+                                );
+                                final Offset menuPos = _clampToScreen(
+                                  _fabPosNotifier.value ?? defaultMenuPos,
+                                  screenSize,
+                                  menuSize,
+                                );
 
-                          _volPosNotifier.value = finalVolPos;
-                          _saveVolFabPosition(_volT, finalXFrac);
-                          settings.commitVolumeBoost(_targetVolPercent);
-                          _pushOtherButtonsAwayFromVolume(settings, screenSize, finalVolPos, fabSize);
+                                final List<Map<String, dynamic>> obstacles = [
+                                  {'pos': menuPos, 'size': menuSize},
+                                ];
 
-                          setState(() {
-                            _isDraggingVolFab = false;
-                          });
-                        },
-                        child: Opacity(
-                          opacity: settings.volumeBtnOpacity,
-                          child: ValueListenableBuilder<int>(
-                            valueListenable: _appliedVolPercentNotifier,
-                            builder: (context, appliedPercent, child) {
-                              final bool isBoosted = appliedPercent > 100;
-                              final Color fgColor = (isBoosted
-                                      ? BrowserConfig.accentColor
-                                      : BrowserConfig.textColor)
-                                  .withValues(alpha: settings.volumeBtnOpacity);
+                                if (settings.isKillTimerActive) {
+                                  final double timerSize = settings.fabSize.clamp(44.0, 58.0);
+                                  const Offset defaultTimerPos = Offset(12.0, 64.0);
+                                  final Offset timerPos = _clampToScreen(
+                                    _timerFabPosNotifier.value ?? defaultTimerPos,
+                                    screenSize,
+                                    timerSize,
+                                  );
+                                  obstacles.add({'pos': timerPos, 'size': timerSize});
+                                }
 
-                              return Material(
-                                elevation: settings.volumeBtnOpacity > 0 ? 8 : 0,
-                                shape: const CircleBorder(),
-                                color: Colors.transparent,
-                                child: Container(
-                                  width: fabSize,
-                                  height: fabSize,
-                                  decoration: BoxDecoration(
-                                    color: BrowserConfig.cardColor.withValues(alpha: settings.volumeBtnOpacity),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: (isBoosted
-                                              ? BrowserConfig.accentColor
-                                              : Colors.white30)
-                                          .withValues(alpha: settings.volumeBtnOpacity),
-                                      width: 1.5,
-                                    ),
-                                    boxShadow: settings.volumeBtnOpacity > 0
-                                        ? const [
-                                            BoxShadow(color: Colors.black45, blurRadius: 8, offset: Offset(0, 2)),
-                                          ]
-                                        : null,
-                                  ),
-                                  child: Center(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(4),
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              isBoosted ? Icons.volume_up : Icons.volume_down,
-                                              color: fgColor,
-                                              size: (fabSize * 0.34).clamp(14.0, 20.0),
+                                if (_showInternalRotationButton) {
+                                  obstacles.add(_rotationObstacle(settings, screenSize));
+                                }
+
+                                final Offset resolvedOffset = _resolveMultiCollision(
+                                  candidatePos: rawOffset,
+                                  candidateSize: fabSize,
+                                  obstacles: obstacles,
+                                  screenSize: screenSize,
+                                );
+                                final Offset currentOffset = _volPosNotifier.value ?? resolvedOffset;
+                                _volPosNotifier.value = Offset.lerp(currentOffset, resolvedOffset, 0.55)!;
+                              } else {
+                                final Offset clamped = _clampToScreen(rawOffset, screenSize, fabSize);
+                                _volT = _tFromY(clamped.dy, screenSize, fabSize);
+                                _volXFrac = screenSize.width > 0
+                                    ? (clamped.dx / screenSize.width).clamp(0.0, 1.0)
+                                    : 0.0;
+                                _volPosNotifier.value = clamped;
+                                _setTargetVolPercent(_volPercentFromT(_volT));
+                              }
+                            },
+                            onScaleEnd: (details) {
+                              if (isSliderMode) {
+                                final Offset finalVolPos = _clampToScreen(
+                                  _volPosNotifier.value ?? computedVolOffset,
+                                  screenSize,
+                                  fabSize,
+                                );
+                                _sliderXFrac = screenSize.width > 0
+                                    ? (finalVolPos.dx / screenSize.width).clamp(0.0, 1.0)
+                                    : 0.0;
+                                _sliderYFrac = screenSize.height > 0
+                                    ? (finalVolPos.dy / screenSize.height).clamp(0.0, 1.0)
+                                    : 0.0;
+                                _volPosNotifier.value = finalVolPos;
+                                _saveVolFabSliderPosition(_sliderXFrac!, _sliderYFrac!);
+                              } else {
+                                final Offset finalVolPos = _offsetFromFractions(
+                                  _volT,
+                                  _volXFrac,
+                                  screenSize,
+                                  fabSize,
+                                  defaultX: 8.0,
+                                );
+                                final double finalXFrac = _volXFrac ??
+                                    (screenSize.width > 0 ? (finalVolPos.dx / screenSize.width).clamp(0.0, 1.0) : 0.0);
+
+                                _volXFrac = finalXFrac;
+                                _volPosNotifier.value = finalVolPos;
+                                _saveVolFabPosition(_volT, finalXFrac);
+                                settings.commitVolumeBoost(_targetVolPercent);
+                                _resolveCollisionsAfterPositionDrag(
+                                  settings: settings,
+                                  screenSize: screenSize,
+                                  draggedIsMenu: false,
+                                  anchorPos: finalVolPos,
+                                  anchorSize: fabSize,
+                                );
+                              }
+
+                              setState(() {
+                                _isDraggingVolFab = false;
+                              });
+                            },
+                            onTap: isSliderMode
+                                ? () {
+                                    setState(() {
+                                      _showVolumeSlider = !_showVolumeSlider;
+                                    });
+                                    if (_showVolumeSlider) {
+                                      _startVolumeSliderTimer();
+                                    } else {
+                                      _volumeSliderTimer?.cancel();
+                                    }
+                                  }
+                                : null,
+                            child: Opacity(
+                              opacity: settings.volumeBtnOpacity,
+                              child: ValueListenableBuilder<int>(
+                                valueListenable: _appliedVolPercentNotifier,
+                                builder: (context, appliedPercent, child) {
+                                  final bool isBoosted = appliedPercent > 100;
+                                  final Color fgColor = (isBoosted
+                                          ? BrowserConfig.accentColor
+                                          : BrowserConfig.textColor)
+                                      .withValues(alpha: settings.volumeBtnOpacity);
+
+                                  return Material(
+                                    elevation: settings.volumeBtnOpacity > 0 ? 8 : 0,
+                                    shape: const CircleBorder(),
+                                    color: Colors.transparent,
+                                    child: Container(
+                                      width: fabSize,
+                                      height: fabSize,
+                                      decoration: BoxDecoration(
+                                        color: BrowserConfig.cardColor.withValues(alpha: settings.volumeBtnOpacity),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: (isBoosted
+                                                  ? BrowserConfig.accentColor
+                                                  : Colors.white30)
+                                              .withValues(alpha: settings.volumeBtnOpacity),
+                                          width: 1.5,
+                                        ),
+                                        boxShadow: settings.volumeBtnOpacity > 0
+                                            ? const [
+                                                BoxShadow(color: Colors.black45, blurRadius: 8, offset: Offset(0, 2)),
+                                              ]
+                                            : null,
+                                      ),
+                                      child: Center(
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(4),
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  isBoosted ? Icons.volume_up : Icons.volume_down,
+                                                  color: fgColor,
+                                                  size: (fabSize * 0.34).clamp(14.0, 20.0),
+                                                ),
+                                                Text(
+                                                  '$appliedPercent%',
+                                                  style: TextStyle(
+                                                    color: fgColor,
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: (fabSize * 0.22).clamp(9.0, 12.0),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
-                                            Text(
-                                              '$appliedPercent%',
-                                              style: TextStyle(
-                                                color: fgColor,
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: (fabSize * 0.22).clamp(9.0, 12.0),
-                                              ),
-                                            ),
-                                          ],
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                ),
-                              );
-                            },
+                                  );
+                                },
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   );
                 },
               ),
@@ -1306,6 +1902,49 @@ class _BrowserScreenState extends State<BrowserScreen> {
     );
   }
 
+  Widget _buildVolumeSliderPopup(BrowserSettings settings) {
+    return Opacity(
+      opacity: settings.volumeSliderOpacity,
+      child: SizedBox(
+        height: 125,
+        width: 56,
+        child: RotatedBox(
+          quarterTurns: 3,
+          child: SliderTheme(
+            data: SliderThemeData(
+              trackShape: const _ZeroPaddingSliderTrackShape(),
+              overlayShape: SliderComponentShape.noOverlay,
+              activeTrackColor: BrowserConfig.accentColor,
+              inactiveTrackColor: Colors.white30,
+              thumbColor: BrowserConfig.accentColor,
+              trackHeight: 7.0,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10.0),
+            ),
+            child: ValueListenableBuilder<double>(
+              valueListenable: _sliderTargetNotifier,
+              builder: (context, sliderVal, child) {
+                return Slider(
+                  value: sliderVal.clamp(100.0, 400.0),
+                  min: 100.0,
+                  max: 400.0,
+                  divisions: 30,
+                  onChanged: (val) {
+                    _setTargetVolPercent(val.round());
+                    _startVolumeSliderTimer();
+                  },
+                  onChangeEnd: (val) {
+                    settings.commitVolumeBoost(val.round());
+                    _startVolumeSliderTimer();
+                  },
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildOfflineScreen() {
     return Container(
       color: BrowserConfig.backgroundColor,
@@ -1390,5 +2029,24 @@ class _ContinuousSpinIconState extends State<_ContinuousSpinIcon> with SingleTic
         size: (widget.size * 0.52).clamp(18.0, 30.0),
       ),
     );
+  }
+}
+
+class _ZeroPaddingSliderTrackShape extends RoundedRectSliderTrackShape {
+  const _ZeroPaddingSliderTrackShape();
+
+  @override
+  Rect getPreferredRect({
+    required RenderBox parentBox,
+    Offset offset = Offset.zero,
+    required SliderThemeData sliderTheme,
+    bool isEnabled = false,
+    bool isDiscrete = false,
+  }) {
+    final double trackHeight = sliderTheme.trackHeight ?? 7.0;
+    final double trackLeft = offset.dx;
+    final double trackTop = offset.dy + (parentBox.size.height - trackHeight) / 2.0;
+    final double trackWidth = parentBox.size.width;
+    return Rect.fromLTWH(trackLeft, trackTop, trackWidth, trackHeight);
   }
 }

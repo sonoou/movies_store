@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/browser_config.dart';
 import '../models/browser_settings.dart';
+import '../widgets/menu_how_to_animation.dart';
+import '../widgets/volume_how_to_animation.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -132,6 +134,28 @@ class SettingsScreen extends StatelessWidget {
           _buildSectionHeader('MENU FLOATING BUTTON', Icons.touch_app),
           const SizedBox(height: 8),
 
+          // Control Method Card (Normal vs Brightness by Movement) + How-To Animation
+          _buildControlMethodCard(
+            selectedMode: settings.menuControlMode,
+            segments: const [
+              ButtonSegment(
+                value: 'NORMAL',
+                label: Text('Normal', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12)),
+              ),
+              ButtonSegment(
+                value: 'BRIGHTNESS',
+                label: Text('Brightness by Movement', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12)),
+              ),
+            ],
+            onChanged: (mode) => settings.setMenuControlMode(mode),
+            animation: MenuHowToAnimation(
+              key: ValueKey(settings.menuControlMode),
+              mode: settings.menuControlMode,
+            ),
+          ),
+
+          const SizedBox(height: 8),
+
           // Menu Button Size Slider
           _buildSizeSliderTile(
             title: 'Size',
@@ -176,6 +200,28 @@ class SettingsScreen extends StatelessWidget {
           _buildSectionHeader('VOLUME BOOSTER BUTTON', Icons.volume_up),
           const SizedBox(height: 8),
 
+          // Control Method Card (Slider vs Button Movement) + How-To Animation
+          _buildControlMethodCard(
+            selectedMode: settings.volumeControlMode,
+            segments: const [
+              ButtonSegment(
+                value: 'SLIDER',
+                label: Text('Slider', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12)),
+              ),
+              ButtonSegment(
+                value: 'POSITION',
+                label: Text('Button Movement', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12)),
+              ),
+            ],
+            onChanged: (mode) => settings.setVolumeControlMode(mode),
+            animation: VolumeHowToAnimation(
+              key: ValueKey(settings.volumeControlMode),
+              mode: settings.volumeControlMode,
+            ),
+          ),
+
+          const SizedBox(height: 8),
+
           // Volume Button Size Slider
           _buildSizeSliderTile(
             title: 'Button Size',
@@ -193,6 +239,117 @@ class SettingsScreen extends StatelessWidget {
             icon: Icons.opacity,
             onChanged: (v) => settings.setVolumeBtnOpacity(v),
           ),
+
+          if (settings.volumeControlMode == 'SLIDER') ...[
+            const SizedBox(height: 8),
+
+            // Volume Slider Opacity Slider (0% - 100%)
+            _buildSliderTile(
+              title: 'Slider Opacity',
+              value: settings.volumeSliderOpacity,
+              icon: Icons.tune,
+              onChanged: (v) => settings.setVolumeSliderOpacity(v),
+            ),
+
+            const SizedBox(height: 8),
+
+            // Slider Visibility Mode Card (Auto vs Manual)
+            _buildCard(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.visibility, color: BrowserConfig.accentColor, size: 20),
+                        const SizedBox(width: 12),
+                        const Text(
+                          'Slider Mode',
+                          style: TextStyle(
+                            color: BrowserConfig.textColor,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
+                        const Spacer(),
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment(
+                              value: 'AUTO',
+                              label: Text('Auto', style: TextStyle(fontSize: 12)),
+                            ),
+                            ButtonSegment(
+                              value: 'MANUAL',
+                              label: Text('Manual', style: TextStyle(fontSize: 12)),
+                            ),
+                          ],
+                          selected: {settings.volumeSliderMode},
+                          onSelectionChanged: (Set<String> newSelection) {
+                            settings.setVolumeSliderMode(newSelection.first);
+                          },
+                          style: ButtonStyle(
+                            visualDensity: VisualDensity.compact,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            backgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+                              if (states.contains(WidgetState.selected)) {
+                                return BrowserConfig.accentColor.withValues(alpha: 0.25);
+                              }
+                              return Colors.transparent;
+                            }),
+                            foregroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+                              if (states.contains(WidgetState.selected)) {
+                                return BrowserConfig.accentColor;
+                              }
+                              return Colors.white70;
+                            }),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (settings.volumeSliderMode == 'AUTO') ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          const SizedBox(width: 32),
+                          const Expanded(
+                            child: Text(
+                              'Auto-Hide Delay',
+                              style: TextStyle(color: Colors.white70, fontSize: 13),
+                            ),
+                          ),
+                          DropdownButton<int>(
+                            value: settings.volumeSliderAutoDelay,
+                            dropdownColor: BrowserConfig.cardColor,
+                            underline: const SizedBox(),
+                            isDense: true,
+                            items: const [
+                              DropdownMenuItem(value: 3, child: Text('3s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
+                              DropdownMenuItem(value: 5, child: Text('5s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
+                              DropdownMenuItem(value: 7, child: Text('7s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
+                              DropdownMenuItem(value: 10, child: Text('10s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
+                            ],
+                            onChanged: (val) {
+                              if (val != null) settings.setVolumeSliderAutoDelay(val);
+                            },
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      const SizedBox(height: 6),
+                      const Padding(
+                        padding: EdgeInsets.only(left: 32),
+                        child: Text(
+                          'Click to show and hide',
+                          style: TextStyle(color: Colors.white38, fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
 
           const SizedBox(height: 24),
           _buildSectionHeader('SLEEP TIMER (KILL APP)', Icons.timer_outlined),
@@ -440,6 +597,72 @@ class SettingsScreen extends StatelessWidget {
         ),
         value: value,
         onChanged: onChanged,
+      ),
+    );
+  }
+
+  Widget _buildControlMethodCard({
+    required String selectedMode,
+    required List<ButtonSegment<String>> segments,
+    required ValueChanged<String> onChanged,
+    required Widget animation,
+  }) {
+    return _buildCard(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.tune, color: BrowserConfig.accentColor, size: 20),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Control Method',
+                    style: TextStyle(
+                      color: BrowserConfig.textColor,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<String>(
+                segments: segments,
+                selected: {selectedMode},
+                onSelectionChanged: (Set<String> newSelection) {
+                  onChanged(newSelection.first);
+                },
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+                    if (states.contains(WidgetState.selected)) {
+                      return BrowserConfig.accentColor.withValues(alpha: 0.25);
+                    }
+                    return Colors.transparent;
+                  }),
+                  foregroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
+                    if (states.contains(WidgetState.selected)) {
+                      return BrowserConfig.accentColor;
+                    }
+                    return Colors.white70;
+                  }),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              child: animation,
+            ),
+          ],
+        ),
       ),
     );
   }
