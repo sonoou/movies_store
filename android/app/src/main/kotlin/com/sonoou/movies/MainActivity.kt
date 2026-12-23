@@ -3,6 +3,7 @@ package com.sonoou.movies
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +12,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Display
 import android.view.OrientationEventListener
+import android.view.Surface
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -44,6 +46,9 @@ class MainActivity : FlutterActivity() {
 
     private var orientationEventListener: OrientationEventListener? = null
     private var lastPhysicalBucket = -1
+    private var displayManager: DisplayManager? = null
+    private var displayListener: DisplayManager.DisplayListener? = null
+    private var lastDisplayRotation = -1
     private var immersiveActive = true
     private val devicePolicyManager by lazy {
         getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
@@ -211,11 +216,18 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "getDisplayRotation" -> {
+                    result.success(getCurrentDisplayRotation())
+                }
+
                 else -> {
                     result.notImplemented()
                 }
             }
         }
+
+        // Send initial Display.rotation on startup and listen for display rotation changes (including 90<->270 flips)
+        setupDisplayListener()
 
         // Enable 4-way physical accelerometer orientation tilt listener
         setupOrientationListener()
@@ -235,6 +247,72 @@ class MainActivity : FlutterActivity() {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+        }
+    }
+
+    private fun getActivityDisplay(): Display? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display ?: displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+        } catch (_: Exception) {
+            try {
+                displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private fun getCurrentDisplayRotation(): Int {
+        return getActivityDisplay()?.rotation ?: Surface.ROTATION_0
+    }
+
+    private fun sendDisplayRotationIfChanged(force: Boolean = false) {
+        val rotation = getCurrentDisplayRotation()
+        if (force || rotation != lastDisplayRotation) {
+            lastDisplayRotation = rotation
+            runOnUiThread {
+                methodChannel?.invokeMethod(
+                    "onDisplayRotation",
+                    mapOf("rotation" to rotation)
+                )
+            }
+        }
+    }
+
+    private fun setupDisplayListener() {
+        try {
+            displayListener?.let { existing ->
+                displayManager?.unregisterDisplayListener(existing)
+            }
+            val manager = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            displayManager = manager
+            if (manager == null) return
+
+            val mainHandler = Handler(Looper.getMainLooper())
+            val listener = object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) {}
+
+                override fun onDisplayRemoved(displayId: Int) {}
+
+                override fun onDisplayChanged(displayId: Int) {
+                    val activeDisplayId = getActivityDisplay()?.displayId ?: Display.DEFAULT_DISPLAY
+                    if (displayId == Display.DEFAULT_DISPLAY || displayId == activeDisplayId) {
+                        sendDisplayRotationIfChanged()
+                    }
+                }
+            }
+            displayListener = listener
+            manager.registerDisplayListener(listener, mainHandler)
+            mainHandler.post {
+                sendDisplayRotationIfChanged(force = true)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
     }
 
@@ -388,6 +466,13 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        try {
+            displayListener?.let { listener ->
+                displayManager?.unregisterDisplayListener(listener)
+            }
+            displayListener = null
+            displayManager = null
+        } catch (e: Exception) {}
         try {
             loudnessEnhancer?.release()
             loudnessEnhancer = null

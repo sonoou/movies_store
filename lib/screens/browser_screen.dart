@@ -95,6 +95,12 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   bool _isDraggingTimerFab = false;
 
   // App's Internal Manual Floating Rotation Button State
+  static const int _rot0 = 0;
+  static const int _rot90 = 1;
+  static const int _rot180 = 2;
+  static const int _rot270 = 3;
+  int _displayRotation = _rot0;
+  Offset? _lastResolvedRotPos;
   bool _showInternalRotationButton = false;
   DeviceOrientation _pendingTargetOrientationEnum = DeviceOrientation.portraitUp;
   Timer? _internalRotationTimer;
@@ -288,12 +294,204 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     return math.sqrt(dx * dx + dy * dy) < minDistance;
   }
 
+  Offset _rotationButtonPos(int rotation, Size screenSize, double btnSize) {
+    final Offset rawPos;
+    switch (rotation) {
+      case _rot90:
+        rawPos = Offset(screenSize.width - btnSize - 90.0, 20.0);
+        break;
+      case _rot180:
+        rawPos = const Offset(20.0, 90.0);
+        break;
+      case _rot270:
+        rawPos = Offset(90.0, screenSize.height - btnSize - 20.0);
+        break;
+      case _rot0:
+      default:
+        rawPos = Offset(
+          screenSize.width - btnSize - 20.0,
+          screenSize.height - btnSize - 90.0,
+        );
+        break;
+    }
+    return _clampToScreen(rawPos, screenSize, btnSize);
+  }
+
   Map<String, dynamic> _rotationObstacle(BrowserSettings settings, Size screenSize) {
-    final Offset rotPos = Offset(
-      screenSize.width - settings.rotationBtnSize - 16.0,
-      screenSize.height - settings.rotationBtnSize - 90.0,
+    final Offset rotPos = _rotationButtonPos(
+      _displayRotation,
+      screenSize,
+      settings.rotationBtnSize,
     );
     return {'pos': rotPos, 'size': settings.rotationBtnSize};
+  }
+
+  Offset _currentMenuPos(BrowserSettings settings, Size screenSize) {
+    final double menuSize = settings.fabSize;
+    if (settings.menuControlMode == 'BRIGHTNESS') {
+      return _offsetFromFractions(
+        _menuT,
+        _menuXFrac,
+        screenSize,
+        menuSize,
+        defaultX: screenSize.width - menuSize - 8.0,
+      );
+    }
+    final Offset defaultMenuPos = Offset(
+      screenSize.width - menuSize - 8.0,
+      screenSize.height - menuSize - 90.0,
+    );
+    return _clampToScreen(_fabPosNotifier.value ?? defaultMenuPos, screenSize, menuSize);
+  }
+
+  Offset _currentVolPos(BrowserSettings settings, Size screenSize) {
+    final double volSize = settings.volumeBtnSize;
+    if (settings.volumeControlMode == 'POSITION') {
+      return _offsetFromFractions(
+        _volT,
+        _volXFrac,
+        screenSize,
+        volSize,
+        defaultX: 8.0,
+      );
+    }
+    return _clampToScreen(
+      _volPosNotifier.value ??
+          _sliderOffsetFromFractions(_sliderXFrac, _sliderYFrac, screenSize, volSize),
+      screenSize,
+      volSize,
+    );
+  }
+
+  void _resolveButtonsAgainstRotation(BrowserSettings settings, Size screenSize) {
+    final Map<String, dynamic> rotObs = _rotationObstacle(settings, screenSize);
+    final Offset rotPos = rotObs['pos'] as Offset;
+    final double rotSize = rotObs['size'] as double;
+
+    final double menuSize = settings.fabSize;
+    final double volSize = settings.volumeBtnSize;
+    final double timerSize = settings.fabSize.clamp(44.0, 58.0);
+    final bool menuPosBound = settings.menuControlMode == 'BRIGHTNESS';
+    final bool volPosBound = settings.volumeControlMode == 'POSITION';
+
+    Offset menuPos = _currentMenuPos(settings, screenSize);
+    Offset volPos = _currentVolPos(settings, screenSize);
+    Offset? timerPos = settings.isKillTimerActive
+        ? _clampToScreen(
+            _timerFabPosNotifier.value ?? const Offset(12.0, 64.0),
+            screenSize,
+            timerSize,
+          )
+        : null;
+    bool moved = false;
+
+    if (menuPosBound && _buttonsOverlap(menuPos, menuSize, rotPos, rotSize)) {
+      final double resolvedX = _resolveHorizontalFreeX(
+        currentX: menuPos.dx,
+        fixedY: menuPos.dy,
+        btnSize: menuSize,
+        obstacles: [
+          rotObs,
+          {'pos': volPos, 'size': volSize},
+          if (timerPos != null) {'pos': timerPos, 'size': timerSize},
+        ],
+        screenSize: screenSize,
+      );
+      if ((resolvedX - menuPos.dx).abs() > 0.01) {
+        final double xFrac = screenSize.width > 0
+            ? (resolvedX / screenSize.width).clamp(0.0, 1.0)
+            : 0.0;
+        _menuXFrac = xFrac;
+        menuPos = Offset(resolvedX, menuPos.dy);
+        _fabPosNotifier.value = menuPos;
+        _saveMenuFabXFrac(xFrac);
+        moved = true;
+      }
+    }
+
+    if (volPosBound && _buttonsOverlap(volPos, volSize, rotPos, rotSize)) {
+      final double resolvedX = _resolveHorizontalFreeX(
+        currentX: volPos.dx,
+        fixedY: volPos.dy,
+        btnSize: volSize,
+        obstacles: [
+          rotObs,
+          {'pos': menuPos, 'size': menuSize},
+          if (timerPos != null) {'pos': timerPos, 'size': timerSize},
+        ],
+        screenSize: screenSize,
+      );
+      if ((resolvedX - volPos.dx).abs() > 0.01) {
+        final double xFrac = screenSize.width > 0
+            ? (resolvedX / screenSize.width).clamp(0.0, 1.0)
+            : 0.0;
+        _volXFrac = xFrac;
+        volPos = Offset(resolvedX, volPos.dy);
+        _volPosNotifier.value = volPos;
+        _saveVolFabXFrac(xFrac);
+        moved = true;
+      }
+    }
+
+    if (!menuPosBound && _buttonsOverlap(menuPos, menuSize, rotPos, rotSize)) {
+      menuPos = _resolveMultiCollision(
+        candidatePos: menuPos,
+        candidateSize: menuSize,
+        obstacles: [
+          rotObs,
+          {'pos': volPos, 'size': volSize},
+          if (timerPos != null) {'pos': timerPos, 'size': timerSize},
+        ],
+        screenSize: screenSize,
+      );
+      _fabPosNotifier.value = menuPos;
+      _saveFabPosition(menuPos.dx, menuPos.dy);
+      moved = true;
+    }
+
+    if (!volPosBound && _buttonsOverlap(volPos, volSize, rotPos, rotSize)) {
+      volPos = _resolveMultiCollision(
+        candidatePos: volPos,
+        candidateSize: volSize,
+        obstacles: [
+          rotObs,
+          {'pos': menuPos, 'size': menuSize},
+          if (timerPos != null) {'pos': timerPos, 'size': timerSize},
+        ],
+        screenSize: screenSize,
+      );
+      final double xFrac = screenSize.width > 0
+          ? (volPos.dx / screenSize.width).clamp(0.0, 1.0)
+          : 0.0;
+      final double yFrac = screenSize.height > 0
+          ? (volPos.dy / screenSize.height).clamp(0.0, 1.0)
+          : 0.0;
+      _sliderXFrac = xFrac;
+      _sliderYFrac = yFrac;
+      _volPosNotifier.value = volPos;
+      _saveVolFabSliderPosition(xFrac, yFrac);
+      moved = true;
+    }
+
+    if (timerPos != null && _buttonsOverlap(timerPos, timerSize, rotPos, rotSize)) {
+      final Offset resolvedTimer = _resolveMultiCollision(
+        candidatePos: timerPos,
+        candidateSize: timerSize,
+        obstacles: [
+          rotObs,
+          {'pos': menuPos, 'size': menuSize},
+          {'pos': volPos, 'size': volSize},
+        ],
+        screenSize: screenSize,
+      );
+      _timerFabPosNotifier.value = resolvedTimer;
+      _saveTimerFabPosition(resolvedTimer.dx, resolvedTimer.dy);
+      moved = true;
+    }
+
+    if (moved && mounted) {
+      setState(() {});
+    }
   }
 
   double _resolveHorizontalFreeX({
@@ -529,9 +727,28 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     }
   }
 
+  void _applyDisplayRotation(int? rotation) {
+    if (rotation != null && rotation != _displayRotation && mounted) {
+      setState(() {
+        _displayRotation = rotation;
+      });
+    }
+  }
+
+  Future<void> _fetchInitialDisplayRotation() async {
+    try {
+      final int? rotation = await _adblockChannel.invokeMethod<int>('getDisplayRotation');
+      _applyDisplayRotation(rotation);
+    } catch (_) {}
+  }
+
   void _initNativeMethodHandler() {
     _adblockChannel.setMethodCallHandler((call) async {
-      if (call.method == 'onPhysicalTilt') {
+      if (call.method == 'onDisplayRotation') {
+        final dynamic args = call.arguments;
+        final int? rotation = args is Map ? args['rotation'] as int? : null;
+        _applyDisplayRotation(rotation);
+      } else if (call.method == 'onPhysicalTilt') {
         final String? target = call.arguments['targetOrientation'];
         if (target != null && mounted) {
           final settings = Provider.of<BrowserSettings>(context, listen: false);
@@ -559,6 +776,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         }
       }
     });
+    _fetchInitialDisplayRotation();
   }
 
   Future<void> _loadFabPosition() async {
@@ -1116,6 +1334,27 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       });
     }
 
+    if (_showInternalRotationButton) {
+      final Offset rotPos = _rotationButtonPos(
+        _displayRotation,
+        screenSize,
+        settings.rotationBtnSize,
+      );
+      if (!_isDraggingFab &&
+          !_isDraggingVolFab &&
+          !_isDraggingTimerFab &&
+          _lastResolvedRotPos != rotPos) {
+        _lastResolvedRotPos = rotPos;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _showInternalRotationButton) {
+            _resolveButtonsAgainstRotation(settings, screenSize);
+          }
+        });
+      }
+    } else {
+      _lastResolvedRotPos = null;
+    }
+
     if (settings.isInitialized && !_hasLoadedInitialUrl) {
       _hasLoadedInitialUrl = true;
       if (settings.homepageUrl.isNotEmpty && settings.homepageUrl != _currentUrl) {
@@ -1386,51 +1625,60 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
 
               // 5. App's Internal Floating Manual Rotation Button (Circular, Animated Rotation Spin, Icon Only)
               if (_showInternalRotationButton)
-                Positioned(
-                  bottom: 90,
-                  right: 20,
-                  child: Opacity(
-                    opacity: settings.rotationBtnOpacity,
-                    child: GestureDetector(
-                      onTap: () {
-                        _internalRotationTimer?.cancel();
-                        setState(() {
-                          _showInternalRotationButton = false;
-                        });
-                        SystemChrome.setPreferredOrientations([_pendingTargetOrientationEnum]);
-                      },
-                      child: Material(
-                        elevation: settings.rotationBtnOpacity > 0 ? 8 : 0,
-                        shape: const CircleBorder(),
-                        color: Colors.transparent,
-                        child: Container(
-                          width: settings.rotationBtnSize,
-                          height: settings.rotationBtnSize,
-                          decoration: BoxDecoration(
-                            color: colors.card.withValues(alpha: settings.rotationBtnOpacity),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: colors.accent.withValues(alpha: settings.rotationBtnOpacity),
-                              width: 1.5,
+                Builder(
+                  builder: (context) {
+                    final Offset rotPos = _rotationButtonPos(
+                      _displayRotation,
+                      screenSize,
+                      settings.rotationBtnSize,
+                    );
+                    return Positioned(
+                      left: rotPos.dx,
+                      top: rotPos.dy,
+                      child: Opacity(
+                        opacity: settings.rotationBtnOpacity,
+                        child: GestureDetector(
+                          onTap: () {
+                            _internalRotationTimer?.cancel();
+                            setState(() {
+                              _showInternalRotationButton = false;
+                            });
+                            SystemChrome.setPreferredOrientations([_pendingTargetOrientationEnum]);
+                          },
+                          child: Material(
+                            elevation: settings.rotationBtnOpacity > 0 ? 8 : 0,
+                            shape: const CircleBorder(),
+                            color: Colors.transparent,
+                            child: Container(
+                              width: settings.rotationBtnSize,
+                              height: settings.rotationBtnSize,
+                              decoration: BoxDecoration(
+                                color: colors.card.withValues(alpha: settings.rotationBtnOpacity),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: colors.accent.withValues(alpha: settings.rotationBtnOpacity),
+                                  width: 1.5,
+                                ),
+                                boxShadow: settings.rotationBtnOpacity > 0
+                                    ? [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(alpha: shadowAlpha),
+                                          blurRadius: 10,
+                                          offset: const Offset(0, 3),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: _ContinuousSpinIcon(
+                                size: settings.rotationBtnSize,
+                                color: colors.accent,
+                              ),
                             ),
-                            boxShadow: settings.rotationBtnOpacity > 0
-                                ? [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(alpha: shadowAlpha),
-                                      blurRadius: 10,
-                                      offset: const Offset(0, 3),
-                                    ),
-                                  ]
-                                : null,
-                          ),
-                          child: _ContinuousSpinIcon(
-                            size: settings.rotationBtnSize,
-                            color: colors.accent,
                           ),
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
 
               // 6. Draggable Floating Volume Booster Control ('SLIDER' popup mode or 'POSITION' drag-to-boost mode)
@@ -1711,8 +1959,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                             ];
 
                             if (_showInternalRotationButton) {
-                              final rotPos = Offset(screenSize.width - settings.rotationBtnSize - 16.0, screenSize.height - settings.rotationBtnSize - 90.0);
-                              obstacles.add({'pos': rotPos, 'size': settings.rotationBtnSize});
+                              obstacles.add(_rotationObstacle(settings, screenSize));
                             }
 
                             targetOffset = _resolveMultiCollision(
