@@ -194,115 +194,6 @@ class SettingsScreen extends StatelessWidget {
             onChanged: (v) => settings.setVolumeBtnOpacity(v),
           ),
 
-          const SizedBox(height: 8),
-
-          // Volume Slider Opacity Slider (0% - 100%)
-          _buildSliderTile(
-            title: 'Slider Opacity',
-            value: settings.volumeSliderOpacity,
-            icon: Icons.tune,
-            onChanged: (v) => settings.setVolumeSliderOpacity(v),
-          ),
-
-          const SizedBox(height: 8),
-
-          // Slider Visibility Mode Card (Auto vs Manual)
-          _buildCard(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.visibility, color: BrowserConfig.accentColor, size: 20),
-                      const SizedBox(width: 12),
-                      const Text(
-                        'Slider Mode',
-                        style: TextStyle(
-                          color: BrowserConfig.textColor,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const Spacer(),
-                      SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(
-                            value: 'AUTO',
-                            label: Text('Auto', style: TextStyle(fontSize: 12)),
-                          ),
-                          ButtonSegment(
-                            value: 'MANUAL',
-                            label: Text('Manual', style: TextStyle(fontSize: 12)),
-                          ),
-                        ],
-                        selected: {settings.volumeSliderMode},
-                        onSelectionChanged: (Set<String> newSelection) {
-                          settings.setVolumeSliderMode(newSelection.first);
-                        },
-                        style: ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          backgroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
-                            if (states.contains(WidgetState.selected)) {
-                              return BrowserConfig.accentColor.withValues(alpha: 0.25);
-                            }
-                            return Colors.transparent;
-                          }),
-                          foregroundColor: WidgetStateProperty.resolveWith<Color?>((states) {
-                            if (states.contains(WidgetState.selected)) {
-                              return BrowserConfig.accentColor;
-                            }
-                            return Colors.white70;
-                          }),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (settings.volumeSliderMode == 'AUTO') ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        const SizedBox(width: 32),
-                        const Expanded(
-                          child: Text(
-                            'Auto-Hide Delay',
-                            style: TextStyle(color: Colors.white70, fontSize: 13),
-                          ),
-                        ),
-                        DropdownButton<int>(
-                          value: settings.volumeSliderAutoDelay,
-                          dropdownColor: BrowserConfig.cardColor,
-                          underline: const SizedBox(),
-                          isDense: true,
-                          items: const [
-                            DropdownMenuItem(value: 3, child: Text('3s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
-                            DropdownMenuItem(value: 5, child: Text('5s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
-                            DropdownMenuItem(value: 7, child: Text('7s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
-                            DropdownMenuItem(value: 10, child: Text('10s', style: TextStyle(color: BrowserConfig.textColor, fontSize: 13))),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) settings.setVolumeSliderAutoDelay(val);
-                          },
-                        ),
-                      ],
-                    ),
-                  ] else ...[
-                    const SizedBox(height: 6),
-                    const Padding(
-                      padding: EdgeInsets.only(left: 32),
-                      child: Text(
-                        'Click to show and hide',
-                        style: TextStyle(color: Colors.white38, fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-
           const SizedBox(height: 24),
           _buildSectionHeader('SLEEP TIMER (KILL APP)', Icons.timer_outlined),
           const SizedBox(height: 8),
@@ -335,20 +226,6 @@ class SettingsScreen extends StatelessWidget {
                                   letterSpacing: 1.2,
                                 ),
                               ),
-                              if (settings.lockPhoneOnKill && settings.isDeviceAdminActive)
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 2),
-                                  child: Row(
-                                    children: [
-                                      Icon(Icons.lock, size: 12, color: BrowserConfig.accentColor),
-                                      SizedBox(width: 4),
-                                      Text(
-                                        'Will lock phone on close',
-                                        style: TextStyle(color: BrowserConfig.accentColor, fontSize: 11),
-                                      ),
-                                    ],
-                                  ),
-                                ),
                             ],
                           ),
                         ),
@@ -446,52 +323,7 @@ class SettingsScreen extends StatelessWidget {
                     ],
                   ),
 
-                  const SizedBox(height: 14),
-                  const Divider(color: Colors.white10, height: 1),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeTrackColor: BrowserConfig.accentColor,
-                    secondary: Icon(
-                      Icons.screen_lock_portrait,
-                      color: settings.lockPhoneOnKill && settings.isDeviceAdminActive
-                          ? BrowserConfig.accentColor
-                          : Colors.white54,
-                    ),
-                    title: const Text(
-                      'Lock Phone on App Kill',
-                      style: TextStyle(
-                        color: BrowserConfig.textColor,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                      ),
-                    ),
-                    subtitle: Text(
-                      settings.lockPhoneOnKill && !settings.isDeviceAdminActive
-                          ? 'Device Admin permission needed — toggle to grant'
-                          : 'Locks screen (like power button) when timer ends',
-                      style: TextStyle(
-                        color: settings.lockPhoneOnKill && !settings.isDeviceAdminActive
-                            ? BrowserConfig.warningColor
-                            : Colors.white54,
-                        fontSize: 11,
-                      ),
-                    ),
-                    value: settings.lockPhoneOnKill && settings.isDeviceAdminActive,
-                    onChanged: (val) async {
-                      final bool ok = await settings.toggleLockPhoneOnKill(val);
-                      if (val && !ok && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Device Admin permission is required to lock phone on kill'),
-                            backgroundColor: BrowserConfig.errorColor,
-                            duration: Duration(seconds: 3),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 8),
                   const Text(
                     'A floating moveable countdown widget will appear on screen when timer is active.',
                     style: TextStyle(color: Colors.white38, fontSize: 11),

@@ -117,34 +117,4 @@ class NativeAdblockBridge {
       await _channel.invokeMethod('setRefreshRate', {'fps': fps});
     } catch (_) {}
   }
-
-  /// Checks whether Device Administrator screen-lock permission is currently active
-  static Future<bool> isDeviceAdminActive() async {
-    try {
-      final bool? result = await _channel.invokeMethod<bool>('isDeviceAdminActive');
-      return result ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Prompts the user to grant Device Administrator screen-lock permission
-  static Future<bool> requestDeviceAdmin() async {
-    try {
-      final bool? result = await _channel.invokeMethod<bool>('requestDeviceAdmin');
-      return result ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Immediately locks the device screen if Device Administrator permission is active
-  static Future<bool> lockDevice() async {
-    try {
-      final bool? result = await _channel.invokeMethod<bool>('lockDevice');
-      return result ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
 }

@@ -39,6 +39,7 @@
         <meta-data
             android:name="android.max_aspect_ratio"
             android:value="2.4" />
+        <!-- Kept only to clean up legacy Device Admin on existing installs; this receiver, ScreenLockAdminReceiver.kt, and res/xml/device_admin.xml can be deleted in a later release. -->
         <receiver
             android:name=".ScreenLockAdminReceiver"
             android:exported="true"

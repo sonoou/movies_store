@@ -45,13 +45,9 @@ class BrowserSettings extends ChangeNotifier {
   static const String _keyFabOpacity = 'fab_opacity';
   static const String _keyRotationBtnOpacity = 'rotation_btn_opacity';
   static const String _keyVolumeBtnOpacity = 'volume_btn_opacity';
-  static const String _keyVolumeSliderOpacity = 'volume_slider_opacity';
   static const String _keyVolumeBoost = 'volume_boost';
-  static const String _keyVolumeSliderMode = 'volume_slider_mode';
-  static const String _keyVolumeSliderAutoDelay = 'volume_slider_auto_delay';
   static const String _keyDesktopMode = 'desktop_mode';
   static const String _keyDomainVisitCounts = 'domain_visit_counts';
-  static const String _keyLockPhoneOnKill = 'lock_phone_on_kill';
 
   Map<String, int> _domainVisitCounts = {};
 
@@ -74,18 +70,13 @@ class BrowserSettings extends ChangeNotifier {
   double _fabOpacity = 0.9;
   double _rotationBtnOpacity = 0.95;
   double _volumeBtnOpacity = 0.9;
-  double _volumeSliderOpacity = 0.95;
   int _volumeBoost = 100;
-  String _volumeSliderMode = 'AUTO';
-  int _volumeSliderAutoDelay = 5;
 
   // Kill App / Sleep Timer State
   Timer? _killAppTimer;
   int _killAppTotalSeconds = 0;
   int _killAppRemainingSeconds = 0;
   int? _selectedKillAppMinutes;
-  bool _lockPhoneOnKill = false;
-  bool _isDeviceAdminActive = false;
 
   Map<String, int> _blockedStats = {
     'ads': 0,
@@ -125,18 +116,13 @@ class BrowserSettings extends ChangeNotifier {
   double get fabOpacity => _fabOpacity;
   double get rotationBtnOpacity => _rotationBtnOpacity;
   double get volumeBtnOpacity => _volumeBtnOpacity;
-  double get volumeSliderOpacity => _volumeSliderOpacity;
   int get volumeBoost => _volumeBoost;
-  String get volumeSliderMode => _volumeSliderMode;
-  int get volumeSliderAutoDelay => _volumeSliderAutoDelay;
 
   // Kill App Timer Getters
   bool get isKillTimerActive => _killAppRemainingSeconds > 0;
   int get killAppRemainingSeconds => _killAppRemainingSeconds;
   int get killAppTotalSeconds => _killAppTotalSeconds;
   int? get selectedKillAppMinutes => _selectedKillAppMinutes;
-  bool get lockPhoneOnKill => _lockPhoneOnKill;
-  bool get isDeviceAdminActive => _isDeviceAdminActive;
 
   double get killTimerProgress {
     if (_killAppTotalSeconds <= 0) return 0.0;
@@ -198,11 +184,7 @@ class BrowserSettings extends ChangeNotifier {
       _fabOpacity = prefs.getDouble(_keyFabOpacity) ?? 0.9;
       _rotationBtnOpacity = prefs.getDouble(_keyRotationBtnOpacity) ?? 0.95;
       _volumeBtnOpacity = prefs.getDouble(_keyVolumeBtnOpacity) ?? 0.9;
-      _volumeSliderOpacity = prefs.getDouble(_keyVolumeSliderOpacity) ?? 0.95;
       _volumeBoost = prefs.getInt(_keyVolumeBoost) ?? 100;
-      _volumeSliderMode = prefs.getString(_keyVolumeSliderMode) ?? 'AUTO';
-      _volumeSliderAutoDelay = prefs.getInt(_keyVolumeSliderAutoDelay) ?? 5;
-      _lockPhoneOnKill = prefs.getBool(_keyLockPhoneOnKill) ?? false;
 
       final countsStr = prefs.getString(_keyDomainVisitCounts);
       if (countsStr != null && countsStr.isNotEmpty) {
@@ -223,7 +205,6 @@ class BrowserSettings extends ChangeNotifier {
       await NativeAdblockBridge.updateWhitelist(_allowedDomains);
       await NativeAdblockBridge.setPopupPolicy(_popupPolicy);
       await NativeAdblockBridge.setRefreshRate(_fpsOption);
-      _isDeviceAdminActive = await NativeAdblockBridge.isDeviceAdminActive();
       await syncStatsFromNative();
 
       _isInitialized = true;
@@ -471,25 +452,21 @@ class BrowserSettings extends ChangeNotifier {
     await prefs.setDouble(_keyVolumeBtnOpacity, opacity);
   }
 
-  Future<void> setVolumeSliderOpacity(double opacity) async {
-    _volumeSliderOpacity = opacity;
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble(_keyVolumeSliderOpacity, opacity);
+  /// Updates the in-memory boost and sends it to native without notifying listeners or writing prefs.
+  Future<void> setVolumeBoostLive(int percent) async {
+    _volumeBoost = percent;
+    try {
+      const channel = MethodChannel('com.sonoou.movies/adblock');
+      await channel.invokeMethod('setVolumeBoost', {'boostPercent': percent});
+    } catch (_) {}
   }
 
-  Future<void> setVolumeSliderMode(String mode) async {
-    _volumeSliderMode = mode;
+  /// Persists the committed volume boost to SharedPreferences and notifies listeners once.
+  Future<void> commitVolumeBoost(int percent) async {
+    _volumeBoost = percent;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyVolumeSliderMode, mode);
-  }
-
-  Future<void> setVolumeSliderAutoDelay(int seconds) async {
-    _volumeSliderAutoDelay = seconds;
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_keyVolumeSliderAutoDelay, seconds);
+    await prefs.setInt(_keyVolumeBoost, percent);
   }
 
   Future<void> setVolumeBoost(int percent) async {
@@ -602,35 +579,6 @@ class BrowserSettings extends ChangeNotifier {
     });
   }
 
-  Future<void> refreshDeviceAdminStatus() async {
-    final bool active = await NativeAdblockBridge.isDeviceAdminActive();
-    if (_isDeviceAdminActive != active) {
-      _isDeviceAdminActive = active;
-      notifyListeners();
-    }
-  }
-
-  /// Toggles locking the device screen like the power button when the sleep timer closes the app.
-  Future<bool> toggleLockPhoneOnKill(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!enabled) {
-      _lockPhoneOnKill = false;
-      await prefs.setBool(_keyLockPhoneOnKill, false);
-      notifyListeners();
-      return true;
-    }
-
-    bool active = await NativeAdblockBridge.isDeviceAdminActive();
-    if (!active) {
-      active = await NativeAdblockBridge.requestDeviceAdmin();
-    }
-    _isDeviceAdminActive = active;
-    _lockPhoneOnKill = active;
-    await prefs.setBool(_keyLockPhoneOnKill, active);
-    notifyListeners();
-    return active;
-  }
-
   void resetKillTimer() {
     _killAppTimer?.cancel();
     _killAppTimer = null;
@@ -640,18 +588,13 @@ class BrowserSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _executeAppKill() async {
+  void _executeAppKill() {
     _killAppTimer?.cancel();
     _killAppTimer = null;
     _selectedKillAppMinutes = null;
     _killAppTotalSeconds = 0;
     _killAppRemainingSeconds = 0;
     notifyListeners();
-
-    if (_lockPhoneOnKill) {
-      await NativeAdblockBridge.lockDevice();
-      await Future.delayed(const Duration(milliseconds: 150));
-    }
 
     try {
       SystemNavigator.pop(animated: true);

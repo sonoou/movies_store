@@ -25,11 +25,11 @@ class BrowserScreen extends StatefulWidget {
   State<BrowserScreen> createState() => _BrowserScreenState();
 }
 
-class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserver {
+class _BrowserScreenState extends State<BrowserScreen> {
   static const String _keyFabX = 'fab_position_x';
   static const String _keyFabY = 'fab_position_y';
-  static const String _keyVolFabX = 'vol_fab_position_x';
-  static const String _keyVolFabY = 'vol_fab_position_y';
+  static const String _keyVolFabT = 'vol_fab_t';
+  static const String _keyVolFabXFrac = 'vol_fab_x_frac';
   static const String _keyTimerFabX = 'timer_fab_position_x';
   static const String _keyTimerFabY = 'timer_fab_position_y';
 
@@ -59,6 +59,11 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
 
   // ValueNotifier for zero-lag smooth 120Hz Draggable Floating Volume Button
   final ValueNotifier<Offset?> _volPosNotifier = ValueNotifier<Offset?>(null);
+  final ValueNotifier<int> _appliedVolPercentNotifier = ValueNotifier<int>(100);
+  double _volT = 0.0;
+  double? _volXFrac;
+  int _targetVolPercent = 100;
+  Timer? _volRampTimer;
   Offset _startVolOffset = Offset.zero;
   Offset _startVolFocalPoint = Offset.zero;
   bool _isDraggingVolFab = false;
@@ -71,8 +76,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
 
   // App's Internal Manual Floating Rotation Button State
   bool _showInternalRotationButton = false;
-  bool _showVolumeSlider = false;
-  Timer? _volumeSliderTimer;
   DeviceOrientation _pendingTargetOrientationEnum = DeviceOrientation.portraitUp;
   Timer? _internalRotationTimer;
   static const MethodChannel _adblockChannel = MethodChannel('com.sonoou.movies/adblock');
@@ -82,7 +85,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _initConnectivity();
     _initWebViewController();
     _loadFabPosition();
@@ -100,36 +102,159 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) {
-      Provider.of<BrowserSettings>(context, listen: false).refreshDeviceAdminStatus();
-    }
-  }
-
-  @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _internalRotationTimer?.cancel();
-    _volumeSliderTimer?.cancel();
+    _volRampTimer?.cancel();
     _fabPosNotifier.dispose();
     _volPosNotifier.dispose();
+    _appliedVolPercentNotifier.dispose();
     _timerFabPosNotifier.dispose();
     _autoHideTimer?.cancel();
     _connectivitySubscription.cancel();
     super.dispose();
   }
 
-  void _startVolumeSliderTimer() {
-    _volumeSliderTimer?.cancel();
-    final settings = Provider.of<BrowserSettings>(context, listen: false);
-    if (settings.volumeSliderMode == 'AUTO') {
-      _volumeSliderTimer = Timer(Duration(seconds: settings.volumeSliderAutoDelay), () {
-        if (mounted && _showVolumeSlider) {
-          setState(() {
-            _showVolumeSlider = false;
-          });
+  double _volTFromY(double y, Size screenSize, double btnSize) {
+    const double minY = 4.0;
+    final double maxY = math.max(minY, screenSize.height - btnSize - 4.0);
+    final double range = maxY - minY;
+    if (range <= 0) return 0.0;
+    return ((maxY - y) / range).clamp(0.0, 1.0);
+  }
+
+  int _volPercentFromT(double t) => 100 + (300 * t.clamp(0.0, 1.0)).round();
+
+  Offset _volOffsetFromFractions(double t, double? xFrac, Size screenSize, double btnSize) {
+    const double minY = 4.0;
+    final double maxY = math.max(minY, screenSize.height - btnSize - 4.0);
+    final double y = maxY - t.clamp(0.0, 1.0) * (maxY - minY);
+    final double rawX = xFrac != null ? xFrac * screenSize.width : 8.0;
+    return _clampToScreen(Offset(rawX, y), screenSize, btnSize);
+  }
+
+  void _setTargetVolPercent(int target) {
+    final int clamped = target.clamp(100, 400);
+    _targetVolPercent = clamped;
+    final int current = _appliedVolPercentNotifier.value;
+
+    if (clamped == current) {
+      _volRampTimer?.cancel();
+      _volRampTimer = null;
+      return;
+    }
+
+    if (clamped < current) {
+      _volRampTimer?.cancel();
+      _volRampTimer = null;
+      _applyVolPercent(clamped);
+      return;
+    }
+
+    // Ramp up by at most 10 percentage points every 50 ms
+    if (_volRampTimer == null || !_volRampTimer!.isActive) {
+      _volRampTimer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          _volRampTimer = null;
+          return;
+        }
+        final int applied = _appliedVolPercentNotifier.value;
+        if (_targetVolPercent <= applied) {
+          timer.cancel();
+          _volRampTimer = null;
+          if (_targetVolPercent < applied) {
+            _applyVolPercent(_targetVolPercent);
+          }
+          return;
+        }
+        final int next = math.min(_targetVolPercent, applied + 10);
+        _applyVolPercent(next);
+        if (next >= _targetVolPercent) {
+          timer.cancel();
+          _volRampTimer = null;
         }
       });
+    }
+  }
+
+  void _applyVolPercent(int percent) {
+    if (_appliedVolPercentNotifier.value == percent) return;
+    _appliedVolPercentNotifier.value = percent;
+    if (!mounted) return;
+    Provider.of<BrowserSettings>(context, listen: false).setVolumeBoostLive(percent);
+  }
+
+  bool _buttonsOverlap(Offset posA, double sizeA, Offset posB, double sizeB) {
+    final double minDistance = (sizeA + sizeB) / 2.0 + 8.0;
+    final double dx = (posA.dx + sizeA / 2.0) - (posB.dx + sizeB / 2.0);
+    final double dy = (posA.dy + sizeA / 2.0) - (posB.dy + sizeB / 2.0);
+    return math.sqrt(dx * dx + dy * dy) < minDistance;
+  }
+
+  void _pushOtherButtonsAwayFromVolume(
+    BrowserSettings settings,
+    Size screenSize,
+    Offset volPos,
+    double volSize,
+  ) {
+    final double menuSize = settings.fabSize;
+    final Offset defaultMenuPos = Offset(
+      screenSize.width - menuSize - 8.0,
+      screenSize.height - menuSize - 90.0,
+    );
+    Offset menuPos = _clampToScreen(_fabPosNotifier.value ?? defaultMenuPos, screenSize, menuSize);
+
+    if (_buttonsOverlap(menuPos, menuSize, volPos, volSize)) {
+      final List<Map<String, dynamic>> obstacles = [
+        {'pos': volPos, 'size': volSize},
+      ];
+      if (_showInternalRotationButton) {
+        final Offset rotPos = Offset(
+          screenSize.width - settings.rotationBtnSize - 16.0,
+          screenSize.height - settings.rotationBtnSize - 90.0,
+        );
+        obstacles.add({'pos': rotPos, 'size': settings.rotationBtnSize});
+      }
+      menuPos = _resolveMultiCollision(
+        candidatePos: menuPos,
+        candidateSize: menuSize,
+        obstacles: obstacles,
+        screenSize: screenSize,
+      );
+      _fabPosNotifier.value = menuPos;
+      _saveFabPosition(menuPos.dx, menuPos.dy);
+    }
+
+    if (settings.isKillTimerActive) {
+      final double timerSize = settings.fabSize.clamp(44.0, 58.0);
+      const Offset defaultTimerPos = Offset(12.0, 64.0);
+      final Offset timerPos = _clampToScreen(
+        _timerFabPosNotifier.value ?? defaultTimerPos,
+        screenSize,
+        timerSize,
+      );
+
+      if (_buttonsOverlap(timerPos, timerSize, volPos, volSize)) {
+        final List<Map<String, dynamic>> obstacles = [
+          {'pos': volPos, 'size': volSize},
+          {'pos': menuPos, 'size': menuSize},
+        ];
+        if (_showInternalRotationButton) {
+          final Offset rotPos = Offset(
+            screenSize.width - settings.rotationBtnSize - 16.0,
+            screenSize.height - settings.rotationBtnSize - 90.0,
+          );
+          obstacles.add({'pos': rotPos, 'size': settings.rotationBtnSize});
+        }
+        final Offset resolvedTimer = _resolveMultiCollision(
+          candidatePos: timerPos,
+          candidateSize: timerSize,
+          obstacles: obstacles,
+          screenSize: screenSize,
+        );
+        _timerFabPosNotifier.value = resolvedTimer;
+        _saveTimerFabPosition(resolvedTimer.dx, resolvedTimer.dy);
+      }
     }
   }
 
@@ -201,19 +326,23 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   Future<void> _loadVolFabPosition() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      double? savedX = prefs.getDouble(_keyVolFabX);
-      double? savedY = prefs.getDouble(_keyVolFabY);
-      if (savedX != null && savedY != null && mounted) {
-        _volPosNotifier.value = Offset(savedX, savedY);
-      }
+      final double? savedT = prefs.getDouble(_keyVolFabT);
+      final double? savedXFrac = prefs.getDouble(_keyVolFabXFrac);
+      if (!mounted) return;
+
+      setState(() {
+        _volT = savedT != null ? savedT.clamp(0.0, 1.0) : 0.0;
+        _volXFrac = savedXFrac?.clamp(0.0, 1.0);
+      });
+      _setTargetVolPercent(_volPercentFromT(_volT));
     } catch (_) {}
   }
 
-  Future<void> _saveVolFabPosition(double x, double y) async {
+  Future<void> _saveVolFabPosition(double t, double xFrac) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setDouble(_keyVolFabX, x);
-      await prefs.setDouble(_keyVolFabY, y);
+      await prefs.setDouble(_keyVolFabT, t.clamp(0.0, 1.0));
+      await prefs.setDouble(_keyVolFabXFrac, xFrac.clamp(0.0, 1.0));
     } catch (_) {}
   }
 
@@ -341,8 +470,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
               _isBarsVisible = false;
             });
           } else if (message.message == 'EXIT') {
-            SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-            NativeAdblockBridge.disableImmersiveMode();
+            SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+            NativeAdblockBridge.enableImmersiveMode();
           }
         },
       )
@@ -384,9 +513,10 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
               await NativeAdblockBridge.onMainPageLoaded(url);
               await settings.syncStatsFromNative();
 
-              // Apply saved volume boost setting natively to hardware
-              if (settings.volumeBoost > 100) {
-                settings.setVolumeBoost(settings.volumeBoost);
+              // Re-apply only the current applied volume boost without jumping or restarting the ramp
+              final int currentAppliedBoost = _appliedVolPercentNotifier.value;
+              if (currentAppliedBoost > 100) {
+                settings.setVolumeBoostLive(currentAppliedBoost);
               }
 
               // Suppress JS popups silently & attach fullscreen video listener
@@ -475,27 +605,21 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     _autoHideTimer?.cancel();
 
     if (_isBarsVisible) {
-      // Hide top/bottom bars & system UI immediately on tap
+      // Hide top/bottom bars immediately on tap
       setState(() {
         _isBarsVisible = false;
       });
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      NativeAdblockBridge.enableImmersiveMode();
     } else {
-      // Show top/bottom bars & system UI, then auto-hide after 5s delay
+      // Show top/bottom bars, then auto-hide after delay
       setState(() {
         _isBarsVisible = true;
       });
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      NativeAdblockBridge.disableImmersiveMode();
 
       _autoHideTimer = Timer(Duration(seconds: settings.autoHideDelaySeconds), () {
         if (mounted) {
           setState(() {
             _isBarsVisible = false;
           });
-          SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-          NativeAdblockBridge.enableImmersiveMode();
         }
       });
     }
@@ -535,6 +659,14 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     final settings = Provider.of<BrowserSettings>(context);
     final screenSize = MediaQuery.of(context).size;
     final padding = MediaQuery.of(context).padding;
+    final Offset computedVolOffset = _volOffsetFromFractions(_volT, _volXFrac, screenSize, settings.volumeBtnSize);
+    if (!_isDraggingVolFab && _volPosNotifier.value != computedVolOffset) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_isDraggingVolFab && _volPosNotifier.value != computedVolOffset) {
+          _volPosNotifier.value = computedVolOffset;
+        }
+      });
+    }
 
     if (settings.isInitialized && !_hasLoadedInitialUrl) {
       _hasLoadedInitialUrl = true;
@@ -789,101 +921,74 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                   ),
                 ),
 
-              // 6. Draggable Floating Volume Booster Control (Zero-lag 120Hz liquid drag with fixed button position)
+              // 6. Draggable Floating Volume Booster Control (vertical position sets boost 100%..400%)
               ValueListenableBuilder<Offset?>(
                 valueListenable: _volPosNotifier,
                 builder: (context, pos, child) {
                   final double fabSize = settings.volumeBtnSize;
-                  final double defaultVolY = screenSize.height - fabSize - 90.0;
-                  final rawOffset = pos ?? Offset(8.0, defaultVolY);
-                  final volOffset = _clampToScreen(rawOffset, screenSize, fabSize);
-                  final bool sliderAbove = volOffset.dy > 135.0;
-                  const double sliderW = 56.0;
-                  const double sliderH = 125.0;
-                  final double popupX = (volOffset.dx + (fabSize - sliderW) / 2.0).clamp(4.0, screenSize.width - sliderW - 4.0);
-                  final double popupY = sliderAbove
-                      ? (volOffset.dy - sliderH - 1.0).clamp(4.0, double.infinity)
-                      : (volOffset.dy + fabSize + 1.0).clamp(4.0, screenSize.height - sliderH - 4.0);
+                  final Offset volOffset = _isDraggingVolFab
+                      ? _clampToScreen(pos ?? computedVolOffset, screenSize, fabSize)
+                      : computedVolOffset;
 
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      // Volume Slider Popup (Clean, borderless & backgroundless, perfectly centered over Volume FAB)
-                      if (_showVolumeSlider)
-                        Positioned(
-                          left: popupX,
-                          top: popupY,
-                          child: _buildVolumeSliderPopup(settings),
-                        ),
+                  return AnimatedPositioned(
+                    duration: _isDraggingVolFab ? Duration.zero : const Duration(milliseconds: 150),
+                    curve: Curves.easeOutCubic,
+                    left: volOffset.dx,
+                    top: volOffset.dy,
+                    child: AnimatedScale(
+                      scale: _isDraggingVolFab ? 0.94 : 1.0,
+                      duration: const Duration(milliseconds: 120),
+                      curve: Curves.easeOut,
+                      child: GestureDetector(
+                        onScaleStart: (details) {
+                          setState(() {
+                            _isDraggingVolFab = true;
+                          });
+                          _startVolOffset = computedVolOffset;
+                          _startVolFocalPoint = details.focalPoint;
+                          _volPosNotifier.value = computedVolOffset;
+                        },
+                        onScaleUpdate: (details) {
+                          final Offset delta = details.focalPoint - _startVolFocalPoint;
+                          final Offset rawOffset = Offset(
+                            _startVolOffset.dx + delta.dx,
+                            _startVolOffset.dy + delta.dy,
+                          );
+                          final Offset clamped = _clampToScreen(rawOffset, screenSize, fabSize);
 
-                      // Volume FAB Button (Fixed position, ZERO sliding movement when clicked!)
-                      AnimatedPositioned(
-                        duration: _isDraggingVolFab ? Duration.zero : const Duration(milliseconds: 150),
-                        curve: Curves.easeOutCubic,
-                        left: volOffset.dx,
-                        top: volOffset.dy,
-                        child: AnimatedScale(
-                          scale: _isDraggingVolFab ? 0.94 : 1.0,
-                          duration: const Duration(milliseconds: 120),
-                          curve: Curves.easeOut,
-                          child: GestureDetector(
-                            onScaleStart: (details) {
-                              setState(() {
-                                _isDraggingVolFab = true;
-                              });
-                              _startVolOffset = _volPosNotifier.value ?? Offset(8.0, defaultVolY);
-                              _startVolFocalPoint = details.focalPoint;
-                            },
-                            onScaleUpdate: (details) {
-                              final delta = details.focalPoint - _startVolFocalPoint;
-                              var targetOffset = Offset(_startVolOffset.dx + delta.dx, _startVolOffset.dy + delta.dy);
+                          _volT = _volTFromY(clamped.dy, screenSize, fabSize);
+                          _volXFrac = screenSize.width > 0
+                              ? (clamped.dx / screenSize.width).clamp(0.0, 1.0)
+                              : 0.0;
+                          _volPosNotifier.value = clamped;
+                          _setTargetVolPercent(_volPercentFromT(_volT));
+                        },
+                        onScaleEnd: (details) {
+                          final Offset finalVolPos = _volOffsetFromFractions(_volT, _volXFrac, screenSize, fabSize);
+                          final double finalXFrac = _volXFrac ??
+                              (screenSize.width > 0 ? (finalVolPos.dx / screenSize.width).clamp(0.0, 1.0) : 0.0);
 
-                              // Build obstacle list for physics collision solver
-                              final defaultMenuPos = Offset(screenSize.width - fabSize - 8.0, defaultVolY);
-                              final menuPos = _clampToScreen(_fabPosNotifier.value ?? defaultMenuPos, screenSize, fabSize);
+                          _volPosNotifier.value = finalVolPos;
+                          _saveVolFabPosition(_volT, finalXFrac);
+                          settings.commitVolumeBoost(_targetVolPercent);
+                          _pushOtherButtonsAwayFromVolume(settings, screenSize, finalVolPos, fabSize);
 
-                              final List<Map<String, dynamic>> obstacles = [
-                                {'pos': menuPos, 'size': fabSize},
-                              ];
+                          setState(() {
+                            _isDraggingVolFab = false;
+                          });
+                        },
+                        child: Opacity(
+                          opacity: settings.volumeBtnOpacity,
+                          child: ValueListenableBuilder<int>(
+                            valueListenable: _appliedVolPercentNotifier,
+                            builder: (context, appliedPercent, child) {
+                              final bool isBoosted = appliedPercent > 100;
+                              final Color fgColor = (isBoosted
+                                      ? BrowserConfig.accentColor
+                                      : BrowserConfig.textColor)
+                                  .withValues(alpha: settings.volumeBtnOpacity);
 
-                              if (_showInternalRotationButton) {
-                                final rotPos = Offset(screenSize.width - settings.rotationBtnSize - 16.0, screenSize.height - settings.rotationBtnSize - 90.0);
-                                obstacles.add({'pos': rotPos, 'size': settings.rotationBtnSize});
-                              }
-
-                              targetOffset = _resolveMultiCollision(
-                                candidatePos: targetOffset,
-                                candidateSize: fabSize,
-                                obstacles: obstacles,
-                                screenSize: screenSize,
-                              );
-
-                              final currentOffset = _volPosNotifier.value ?? targetOffset;
-                              final smoothedOffset = Offset.lerp(currentOffset, targetOffset, 0.55)!;
-                              _volPosNotifier.value = smoothedOffset;
-                            },
-                            onScaleEnd: (details) {
-                              setState(() {
-                                _isDraggingVolFab = false;
-                              });
-                              final currentPos = _volPosNotifier.value;
-                              if (currentPos != null) {
-                                _saveVolFabPosition(currentPos.dx, currentPos.dy);
-                              }
-                            },
-                            onTap: () {
-                              setState(() {
-                                _showVolumeSlider = !_showVolumeSlider;
-                              });
-                              if (_showVolumeSlider) {
-                                _startVolumeSliderTimer();
-                              } else {
-                                _volumeSliderTimer?.cancel();
-                              }
-                            },
-                            child: Opacity(
-                              opacity: settings.volumeBtnOpacity,
-                              child: Material(
+                              return Material(
                                 elevation: settings.volumeBtnOpacity > 0 ? 8 : 0,
                                 shape: const CircleBorder(),
                                 color: Colors.transparent,
@@ -894,7 +999,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                                     color: BrowserConfig.cardColor.withValues(alpha: settings.volumeBtnOpacity),
                                     shape: BoxShape.circle,
                                     border: Border.all(
-                                      color: (settings.volumeBoost > 100
+                                      color: (isBoosted
                                               ? BrowserConfig.accentColor
                                               : Colors.white30)
                                           .withValues(alpha: settings.volumeBtnOpacity),
@@ -907,40 +1012,38 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                                         : null,
                                   ),
                                   child: Center(
-                                    child: _showVolumeSlider
-                                        ? Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 2),
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              child: Text(
-                                                '${settings.volumeBoost}%',
-                                                style: TextStyle(
-                                                  color: (settings.volumeBoost > 100
-                                                          ? BrowserConfig.accentColor
-                                                          : BrowserConfig.textColor)
-                                                      .withValues(alpha: settings.volumeBtnOpacity),
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: (fabSize * 0.32).clamp(10.0, 16.0),
-                                                ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(4),
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              isBoosted ? Icons.volume_up : Icons.volume_down,
+                                              color: fgColor,
+                                              size: (fabSize * 0.34).clamp(14.0, 20.0),
+                                            ),
+                                            Text(
+                                              '$appliedPercent%',
+                                              style: TextStyle(
+                                                color: fgColor,
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: (fabSize * 0.22).clamp(9.0, 12.0),
                                               ),
                                             ),
-                                          )
-                                        : Icon(
-                                            settings.volumeBoost > 100 ? Icons.volume_up : Icons.volume_down,
-                                            color: (settings.volumeBoost > 100
-                                                    ? BrowserConfig.accentColor
-                                                    : BrowserConfig.textColor)
-                                                .withValues(alpha: settings.volumeBtnOpacity),
-                                            size: (fabSize * 0.46).clamp(18.0, 28.0),
-                                          ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
+                              );
+                            },
                           ),
                         ),
                       ),
-                    ],
+                    ),
                   );
                 },
               ),
@@ -1061,23 +1164,10 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                const Icon(
-                                                  Icons.hourglass_top,
-                                                  size: 10,
-                                                  color: BrowserConfig.accentColor,
-                                                ),
-                                                if (settings.lockPhoneOnKill && settings.isDeviceAdminActive) ...[
-                                                  const SizedBox(width: 2),
-                                                  const Icon(
-                                                    Icons.lock,
-                                                    size: 9,
-                                                    color: BrowserConfig.accentColor,
-                                                  ),
-                                                ],
-                                              ],
+                                            const Icon(
+                                              Icons.hourglass_top,
+                                              size: 10,
+                                              color: BrowserConfig.accentColor,
                                             ),
                                             const SizedBox(height: 1),
                                             Text(
@@ -1141,11 +1231,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    liveSettings.lockPhoneOnKill && liveSettings.isDeviceAdminActive
-                        ? 'App will close & lock your phone when timer ends'
-                        : 'App will automatically close when timer ends',
-                    style: const TextStyle(color: Colors.white60, fontSize: 12),
+                  const Text(
+                    'App will automatically close when timer ends',
+                    style: TextStyle(color: Colors.white60, fontSize: 12),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 12),
@@ -1190,41 +1278,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  const Divider(color: Colors.white10, height: 1),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    activeTrackColor: BrowserConfig.accentColor,
-                    secondary: Icon(
-                      Icons.screen_lock_portrait,
-                      size: 20,
-                      color: liveSettings.lockPhoneOnKill && liveSettings.isDeviceAdminActive
-                          ? BrowserConfig.accentColor
-                          : Colors.white54,
-                    ),
-                    title: const Text(
-                      'Lock Phone on App Kill',
-                      style: TextStyle(
-                        color: BrowserConfig.textColor,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    value: liveSettings.lockPhoneOnKill && liveSettings.isDeviceAdminActive,
-                    onChanged: (val) async {
-                      final bool ok = await liveSettings.toggleLockPhoneOnKill(val);
-                      if (val && !ok && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Device Admin permission is required to lock phone on kill'),
-                            backgroundColor: BrowserConfig.errorColor,
-                            duration: Duration(seconds: 3),
-                          ),
-                        );
-                      }
-                    },
-                  ),
                 ],
               ),
               actions: [
@@ -1250,40 +1303,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
           },
         );
       },
-    );
-  }
-
-  Widget _buildVolumeSliderPopup(BrowserSettings settings) {
-    return Opacity(
-      opacity: settings.volumeSliderOpacity,
-      child: SizedBox(
-        height: 125,
-        width: 56,
-        child: RotatedBox(
-          quarterTurns: 3,
-          child: SliderTheme(
-            data: SliderThemeData(
-              trackShape: const _ZeroPaddingSliderTrackShape(),
-              overlayShape: SliderComponentShape.noOverlay,
-              activeTrackColor: BrowserConfig.accentColor,
-              inactiveTrackColor: Colors.white30,
-              thumbColor: BrowserConfig.accentColor,
-              trackHeight: 7.0,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10.0),
-            ),
-            child: Slider(
-              value: settings.volumeBoost.toDouble().clamp(100.0, 400.0),
-              min: 100.0,
-              max: 400.0,
-              divisions: 30,
-              onChanged: (val) {
-                settings.setVolumeBoost(val.round());
-                _startVolumeSliderTimer();
-              },
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -1371,24 +1390,5 @@ class _ContinuousSpinIconState extends State<_ContinuousSpinIcon> with SingleTic
         size: (widget.size * 0.52).clamp(18.0, 30.0),
       ),
     );
-  }
-}
-
-class _ZeroPaddingSliderTrackShape extends RoundedRectSliderTrackShape {
-  const _ZeroPaddingSliderTrackShape();
-
-  @override
-  Rect getPreferredRect({
-    required RenderBox parentBox,
-    Offset offset = Offset.zero,
-    required SliderThemeData sliderTheme,
-    bool isEnabled = false,
-    bool isDiscrete = false,
-  }) {
-    final double trackHeight = sliderTheme.trackHeight ?? 7.0;
-    final double trackLeft = offset.dx;
-    final double trackTop = offset.dy + (parentBox.size.height - trackHeight) / 2.0;
-    final double trackWidth = parentBox.size.width;
-    return Rect.fromLTWH(trackLeft, trackTop, trackWidth, trackHeight);
   }
 }

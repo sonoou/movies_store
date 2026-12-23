@@ -1,0 +1,179 @@
+import 'package:flutter/material.dart';
+
+import '../models/browser_config.dart';
+
+/// Lightweight Markdown renderer for GitHub release notes without external dependencies.
+class ReleaseNotesView extends StatelessWidget {
+  final String notes;
+
+  const ReleaseNotesView({
+    super.key,
+    required this.notes,
+  });
+
+  static const TextStyle _bodyStyle = TextStyle(
+    color: Colors.white70,
+    fontSize: 13,
+  );
+
+  static final RegExp _leadingIndentPattern = RegExp(r'^[ \t]+');
+  static final RegExp _headingPattern = RegExp(r'^(#{1,3})\s+(.*)$');
+  static final RegExp _inlinePattern = RegExp(
+    r'\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)',
+  );
+  static final RegExp _inlineNonBoldPattern = RegExp(
+    r'`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)',
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    try {
+      final List<Widget> widgets = _buildBlocks(notes);
+      if (widgets.isEmpty) {
+        return const SizedBox.shrink();
+      }
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: widgets,
+      );
+    } catch (_) {
+      return Text(notes, style: _bodyStyle);
+    }
+  }
+
+  List<Widget> _buildBlocks(String rawNotes) {
+    final List<Widget> blocks = [];
+    final List<String> lines = rawNotes
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        .split('\n');
+
+    bool previousWasBlank = false;
+
+    for (final String rawLine in lines) {
+      final String line = rawLine.replaceFirst(_leadingIndentPattern, '');
+
+      if (line.trim().isEmpty) {
+        if (blocks.isNotEmpty && !previousWasBlank) {
+          blocks.add(const SizedBox(height: 6));
+          previousWasBlank = true;
+        }
+        continue;
+      }
+
+      previousWasBlank = false;
+
+      final RegExpMatch? headingMatch = _headingPattern.firstMatch(line);
+      if (headingMatch != null) {
+        final int level = headingMatch.group(1)!.length;
+        final String headingText = headingMatch.group(2)!.trim();
+        final double fontSize = switch (level) {
+          1 => 16,
+          2 => 15,
+          _ => 14,
+        };
+        final TextStyle headingStyle = TextStyle(
+          color: BrowserConfig.textColor,
+          fontSize: fontSize,
+          fontWeight: FontWeight.bold,
+        );
+
+        blocks.add(
+          Padding(
+            padding: EdgeInsets.only(top: blocks.isEmpty ? 0 : 8, bottom: 3),
+            child: Text.rich(
+              TextSpan(children: _parseInlineSpans(headingText, headingStyle)),
+            ),
+          ),
+        );
+        continue;
+      }
+
+      if (line.startsWith('- ') || line.startsWith('* ')) {
+        final String itemText = line.substring(2).trim();
+        blocks.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(
+                  width: 14,
+                  child: Text('•', style: _bodyStyle),
+                ),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(children: _parseInlineSpans(itemText, _bodyStyle)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        continue;
+      }
+
+      blocks.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: Text.rich(
+            TextSpan(children: _parseInlineSpans(line, _bodyStyle)),
+          ),
+        ),
+      );
+    }
+
+    if (blocks.isNotEmpty && blocks.last is SizedBox) {
+      blocks.removeLast();
+    }
+
+    return blocks;
+  }
+
+  List<InlineSpan> _parseInlineSpans(
+    String text,
+    TextStyle baseStyle, {
+    bool allowBold = true,
+  }) {
+    final List<InlineSpan> spans = [];
+    final RegExp pattern = allowBold ? _inlinePattern : _inlineNonBoldPattern;
+    int lastEnd = 0;
+
+    for (final RegExpMatch match in pattern.allMatches(text)) {
+      if (match.start > lastEnd) {
+        spans.add(TextSpan(text: text.substring(lastEnd, match.start), style: baseStyle));
+      }
+
+      if (allowBold && match.group(1) != null) {
+        final TextStyle boldStyle = baseStyle.copyWith(fontWeight: FontWeight.bold);
+        spans.addAll(_parseInlineSpans(match.group(1)!, boldStyle, allowBold: false));
+      } else {
+        final String? codeText = allowBold ? match.group(2) : match.group(1);
+        final String? linkLabel = allowBold ? match.group(3) : match.group(2);
+
+        if (codeText != null) {
+          spans.add(
+            TextSpan(
+              text: codeText,
+              style: baseStyle.copyWith(
+                fontFamily: 'monospace',
+                backgroundColor: Colors.white.withValues(alpha: 0.12),
+              ),
+            ),
+          );
+        } else if (linkLabel != null) {
+          spans.add(TextSpan(text: linkLabel, style: baseStyle));
+        }
+      }
+
+      lastEnd = match.end;
+    }
+
+    if (lastEnd < text.length) {
+      spans.add(TextSpan(text: text.substring(lastEnd), style: baseStyle));
+    }
+
+    return spans;
+  }
+}

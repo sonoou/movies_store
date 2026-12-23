@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -141,65 +140,5 @@ void main() {
     expect(await firstFetch, isFalse);
     expect(settings.allowedDomains, equals(['new.example']));
     expect(settings.isFetchingAllowlist, isFalse);
-  });
-
-  test('toggleLockPhoneOnKill requests device admin and persists state', () async {
-    SharedPreferences.setMockInitialValues({});
-    const MethodChannel channel = MethodChannel('com.sonoou.movies/adblock');
-    bool adminActive = false;
-
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
-      channel,
-      (MethodCall call) async {
-        if (call.method == 'isDeviceAdminActive') return adminActive;
-        if (call.method == 'requestDeviceAdmin') {
-          adminActive = true;
-          return true;
-        }
-        return null;
-      },
-    );
-    addTearDown(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
-    });
-
-    final settings = BrowserSettings(loadOnInit: false);
-    expect(settings.lockPhoneOnKill, isFalse);
-
-    final bool enabled = await settings.toggleLockPhoneOnKill(true);
-    expect(enabled, isTrue);
-    expect(settings.lockPhoneOnKill, isTrue);
-    expect(settings.isDeviceAdminActive, isTrue);
-
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('lock_phone_on_kill'), isTrue);
-
-    final bool disabled = await settings.toggleLockPhoneOnKill(false);
-    expect(disabled, isTrue);
-    expect(settings.lockPhoneOnKill, isFalse);
-    expect(prefs.getBool('lock_phone_on_kill'), isFalse);
-  });
-
-  test('toggleLockPhoneOnKill stays disabled when device admin is declined', () async {
-    SharedPreferences.setMockInitialValues({});
-    const MethodChannel channel = MethodChannel('com.sonoou.movies/adblock');
-
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
-      channel,
-      (MethodCall call) async {
-        if (call.method == 'isDeviceAdminActive') return false;
-        if (call.method == 'requestDeviceAdmin') return false;
-        return null;
-      },
-    );
-    addTearDown(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
-    });
-
-    final settings = BrowserSettings(loadOnInit: false);
-    final bool enabled = await settings.toggleLockPhoneOnKill(true);
-    expect(enabled, isFalse);
-    expect(settings.lockPhoneOnKill, isFalse);
-    expect(settings.isDeviceAdminActive, isFalse);
   });
 }

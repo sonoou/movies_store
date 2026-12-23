@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/browser_config.dart';
+import '../widgets/release_notes_view.dart';
 
 /// Checks GitHub Releases for a newer app version and prompts the user to update.
 class UpdateService {
@@ -41,6 +42,7 @@ class UpdateService {
 
       if (!_isNewerVersion(latestVersion, currentVersion)) return;
       if (!context.mounted) return;
+      final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
 
       await showDialog<void>(
         context: context,
@@ -59,42 +61,10 @@ class UpdateService {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Latest version: $latestVersion',
-                      style: const TextStyle(
-                        color: BrowserConfig.accentColor,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Current version: $currentVersion',
-                      style: const TextStyle(color: Colors.white70, fontSize: 13),
-                    ),
-                    if (releaseNotes.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Release notes:',
-                        style: TextStyle(
-                          color: BrowserConfig.textColor,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        releaseNotes,
-                        style: const TextStyle(color: Colors.white70, fontSize: 13),
-                      ),
-                    ],
-                  ],
-                ),
+              content: _UpdateDialogContent(
+                latestVersion: latestVersion,
+                currentVersion: currentVersion,
+                releaseNotes: releaseNotes,
               ),
               actions: [
                 TextButton(
@@ -112,12 +82,25 @@ class UpdateService {
                   ),
                   onPressed: () async {
                     Navigator.of(dialogContext).pop();
+                    bool launched = false;
                     try {
                       final Uri? uri = Uri.tryParse(downloadUrl);
                       if (uri != null) {
-                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                        launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
                       }
-                    } catch (_) {}
+                    } catch (_) {
+                      launched = false;
+                    }
+                    if (!launched && context.mounted) {
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            "Couldn't open the download link. Please try again or download it from the GitHub releases page.",
+                          ),
+                          backgroundColor: BrowserConfig.errorColor,
+                        ),
+                      );
+                    }
                   },
                   child: const Text('Update', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
@@ -167,5 +150,89 @@ class UpdateService {
       if (latestParts[i] < currentParts[i]) return false;
     }
     return false;
+  }
+}
+
+class _UpdateDialogContent extends StatefulWidget {
+  final String latestVersion;
+  final String currentVersion;
+  final String releaseNotes;
+
+  const _UpdateDialogContent({
+    required this.latestVersion,
+    required this.currentVersion,
+    required this.releaseNotes,
+  });
+
+  @override
+  State<_UpdateDialogContent> createState() => _UpdateDialogContentState();
+}
+
+class _UpdateDialogContentState extends State<_UpdateDialogContent> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double maxNotesHeight = MediaQuery.of(context).size.height * 0.45;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Latest version: ${widget.latestVersion}',
+          style: const TextStyle(
+            color: BrowserConfig.accentColor,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Current version: ${widget.currentVersion}',
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+        if (widget.releaseNotes.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Flexible(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxNotesHeight),
+              child: Scrollbar(
+                controller: _scrollController,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Release notes:',
+                          style: TextStyle(
+                            color: BrowserConfig.textColor,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        ReleaseNotesView(notes: widget.releaseNotes),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 }

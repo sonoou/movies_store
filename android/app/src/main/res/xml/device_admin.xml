@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Legacy Device Admin policy kept only to clean up existing installs; can be deleted along with ScreenLockAdminReceiver.kt and the AndroidManifest receiver entry in a later release. -->
 <device-admin xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-policies>
         <force-lock />
