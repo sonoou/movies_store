@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/browser_settings.dart';
@@ -50,149 +51,22 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
         Overlay.of(boxContext).context.findRenderObject() as RenderBox?;
     if (box == null || overlay == null) return;
 
-    final AppColors colors = outerContext.colors;
     final Offset bottomLeft =
         box.localToGlobal(Offset(0, box.size.height), ancestor: overlay);
-    final Offset bottomRight =
-        box.localToGlobal(Offset(box.size.width, box.size.height), ancestor: overlay);
     final double menuWidth = box.size.width;
-    final List<String> allowedDomains = settings.allowedDomains;
+    final List<String> allowedDomains = List<String>.from(settings.allowedDomains);
 
-    final String? selectedDomain = await showMenu<String>(
-      context: boxContext,
-      position: RelativeRect.fromRect(
-        Rect.fromPoints(bottomLeft, bottomRight),
-        Offset.zero & overlay.size,
+    final String? selectedDomain = await Navigator.of(boxContext).push<String>(
+      _AllowlistDropdownRoute(
+        anchorLeft: bottomLeft.dx,
+        anchorTop: bottomLeft.dy,
+        width: menuWidth,
+        overlaySize: overlay.size,
+        allowedDomains: allowedDomains,
+        selectedValue: selectedValue,
+        isFetchingAllowlist: settings.isFetchingAllowlist,
+        refreshSentinel: _refreshSentinel,
       ),
-      constraints: BoxConstraints(
-        minWidth: menuWidth,
-        maxWidth: menuWidth,
-        maxHeight: 280.0,
-      ),
-      color: colors.card,
-      menuPadding: const EdgeInsets.symmetric(vertical: 4),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: colors.border, width: 1.0),
-      ),
-      items: [
-        PopupMenuItem<String>(
-          value: _refreshSentinel,
-          height: 40.0,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            children: [
-              if (settings.isFetchingAllowlist)
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation<Color>(colors.accent),
-                  ),
-                )
-              else
-                Icon(Icons.sync, color: colors.accent, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  settings.isFetchingAllowlist
-                      ? 'Updating allowlist...'
-                      : 'Refresh Allowlist',
-                  style: TextStyle(
-                    color: colors.accent,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 1,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: colors.background,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(
-                    color: colors.accent.withValues(alpha: 0.6),
-                    width: 0.5,
-                  ),
-                ),
-                child: Text(
-                  '${allowedDomains.length}',
-                  style: TextStyle(
-                    color: colors.text,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        ...allowedDomains.asMap().entries.map<PopupMenuItem<String>>((entry) {
-          final int sn = entry.key + 1;
-          final String domain = entry.value;
-          final bool isSelected = domain == selectedValue;
-
-          return PopupMenuItem<String>(
-            value: domain,
-            height: 40.0,
-            padding: EdgeInsets.zero,
-            child: Container(
-              height: 40.0,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              color: isSelected
-                  ? colors.accent.withValues(alpha: 0.14)
-                  : Colors.transparent,
-              child: Row(
-                children: [
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: colors.background,
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: colors.accent.withValues(alpha: 0.6),
-                        width: 0.5,
-                      ),
-                    ),
-                    child: Text(
-                      '$sn.',
-                      style: TextStyle(
-                        color: colors.accent,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      domain,
-                      style: TextStyle(
-                        color: colors.text,
-                        fontSize: 12,
-                        fontWeight:
-                            isSelected ? FontWeight.bold : FontWeight.w500,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
-                    ),
-                  ),
-                  if (isSelected)
-                    Icon(
-                      Icons.check,
-                      color: colors.accent,
-                      size: 16,
-                    ),
-                ],
-              ),
-            ),
-          );
-        }),
-      ],
     );
 
     if (!outerContext.mounted || selectedDomain == null) return;
@@ -346,6 +220,346 @@ class CustomToolbar extends StatelessWidget implements PreferredSizeWidget {
               onRefresh: onRefresh,
               onHome: onHome,
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AllowlistDropdownRoute extends PopupRoute<String> {
+  final double anchorLeft;
+  final double anchorTop;
+  final double width;
+  final Size overlaySize;
+  final List<String> allowedDomains;
+  final String? selectedValue;
+  final bool isFetchingAllowlist;
+  final String refreshSentinel;
+
+  _AllowlistDropdownRoute({
+    required this.anchorLeft,
+    required this.anchorTop,
+    required this.width,
+    required this.overlaySize,
+    required this.allowedDomains,
+    required this.selectedValue,
+    required this.isFetchingAllowlist,
+    required this.refreshSentinel,
+  });
+
+  @override
+  Color? get barrierColor => Colors.transparent;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  String? get barrierLabel => 'Dismiss';
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 220);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 180);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final EdgeInsets padding = MediaQuery.paddingOf(context);
+    final double bottomMargin = math.max(8.0, padding.bottom + 8.0);
+    final double clampedLeft = anchorLeft.clamp(
+      4.0,
+      math.max(4.0, overlaySize.width - width - 4.0),
+    );
+    final double clampedTop = anchorTop.clamp(
+      0.0,
+      math.max(0.0, overlaySize.height - bottomMargin - 48.0),
+    );
+    final double availableHeight = math.max(
+      48.0,
+      overlaySize.height - clampedTop - bottomMargin,
+    );
+    final double maxHeight = math.min(280.0, availableHeight);
+
+    return Stack(
+      children: [
+        Positioned(
+          left: clampedLeft,
+          top: clampedTop,
+          width: width,
+          child: _AllowlistDropdownPanel(
+            animation: animation,
+            width: width,
+            maxHeight: maxHeight,
+            allowedDomains: allowedDomains,
+            selectedValue: selectedValue,
+            isFetchingAllowlist: isFetchingAllowlist,
+            refreshSentinel: refreshSentinel,
+            onSelected: (String value) {
+              Navigator.of(context).pop(value);
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AllowlistDropdownPanel extends StatefulWidget {
+  final Animation<double> animation;
+  final double width;
+  final double maxHeight;
+  final List<String> allowedDomains;
+  final String? selectedValue;
+  final bool isFetchingAllowlist;
+  final String refreshSentinel;
+  final ValueChanged<String> onSelected;
+
+  const _AllowlistDropdownPanel({
+    required this.animation,
+    required this.width,
+    required this.maxHeight,
+    required this.allowedDomains,
+    required this.selectedValue,
+    required this.isFetchingAllowlist,
+    required this.refreshSentinel,
+    required this.onSelected,
+  });
+
+  @override
+  State<_AllowlistDropdownPanel> createState() =>
+      _AllowlistDropdownPanelState();
+}
+
+class _AllowlistDropdownPanelState extends State<_AllowlistDropdownPanel> {
+  static const double _itemHeight = 40.0;
+  static const double _verticalPadding = 4.0;
+
+  late final CurvedAnimation _curvedAnimation;
+  late final ScrollController _scrollController;
+  late final double _panelHeight;
+
+  @override
+  void initState() {
+    super.initState();
+    _curvedAnimation = CurvedAnimation(
+      parent: widget.animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+
+    final int totalRows = 1 + widget.allowedDomains.length;
+    final double totalContentHeight =
+        (_verticalPadding * 2) + (totalRows * _itemHeight);
+    _panelHeight = math.min(widget.maxHeight, totalContentHeight);
+
+    double initialOffset = 0.0;
+    if (widget.selectedValue != null && totalContentHeight > _panelHeight) {
+      final int selectedIndex =
+          widget.allowedDomains.indexOf(widget.selectedValue!);
+      if (selectedIndex >= 0) {
+        final int rowIndex = selectedIndex + 1; // +1 for Refresh row
+        final double itemTop = _verticalPadding + (rowIndex * _itemHeight);
+        final double maxScroll = math.max(0.0, totalContentHeight - _panelHeight);
+        initialOffset =
+            (itemTop - (_panelHeight - _itemHeight) / 2.0).clamp(0.0, maxScroll);
+      }
+    }
+
+    _scrollController = ScrollController(initialScrollOffset: initialOffset);
+  }
+
+  @override
+  void dispose() {
+    _curvedAnimation.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = context.colors;
+    final bool isLight = Theme.of(context).brightness == Brightness.light;
+    final double shadowAlpha = isLight ? 0.16 : 0.45;
+    final BorderRadius borderRadius = BorderRadius.circular(10);
+
+    final Widget panelBody = SizedBox(
+      width: widget.width,
+      height: _panelHeight,
+      child: Material(
+        color: colors.card,
+        child: ListView.builder(
+          controller: _scrollController,
+          padding: const EdgeInsets.symmetric(vertical: _verticalPadding),
+          itemExtent: _itemHeight,
+          itemCount: 1 + widget.allowedDomains.length,
+          itemBuilder: (BuildContext context, int index) {
+            if (index == 0) {
+              return _buildRefreshItem(colors);
+            }
+            final int domainIndex = index - 1;
+            return _buildDomainItem(
+              colors,
+              domainIndex + 1,
+              widget.allowedDomains[domainIndex],
+            );
+          },
+        ),
+      ),
+    );
+
+    return AnimatedBuilder(
+      animation: _curvedAnimation,
+      builder: (BuildContext context, Widget? child) {
+        final double factor = _curvedAnimation.value.clamp(0.0, 1.0);
+        if (factor <= 0.001) {
+          return const SizedBox.shrink();
+        }
+        return Container(
+          decoration: BoxDecoration(
+            color: colors.card,
+            borderRadius: borderRadius,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: shadowAlpha * math.min(1.0, factor * 4.0),
+                ),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: borderRadius,
+            border: Border.all(color: colors.border, width: 1.0),
+          ),
+          child: ClipRRect(
+            borderRadius: borderRadius,
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: factor,
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: panelBody,
+    );
+  }
+
+  Widget _buildRefreshItem(AppColors colors) {
+    return InkWell(
+      onTap: () => widget.onSelected(widget.refreshSentinel),
+      child: Container(
+        height: _itemHeight,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: [
+            if (widget.isFetchingAllowlist)
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(colors.accent),
+                ),
+              )
+            else
+              Icon(Icons.sync, color: colors.accent, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                widget.isFetchingAllowlist
+                    ? 'Updating allowlist...'
+                    : 'Refresh Allowlist',
+                style: TextStyle(
+                  color: colors.accent,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: colors.background,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: colors.accent.withValues(alpha: 0.6),
+                  width: 0.5,
+                ),
+              ),
+              child: Text(
+                '${widget.allowedDomains.length}',
+                style: TextStyle(
+                  color: colors.text,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDomainItem(AppColors colors, int sn, String domain) {
+    final bool isSelected = domain == widget.selectedValue;
+    return InkWell(
+      onTap: () => widget.onSelected(domain),
+      child: Ink(
+        height: _itemHeight,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        color: isSelected
+            ? colors.accent.withValues(alpha: 0.14)
+            : Colors.transparent,
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: colors.background,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: colors.accent.withValues(alpha: 0.6),
+                  width: 0.5,
+                ),
+              ),
+              child: Text(
+                '$sn.',
+                style: TextStyle(
+                  color: colors.accent,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                domain,
+                style: TextStyle(
+                  color: colors.text,
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                ),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
+            ),
+            if (isSelected)
+              Icon(
+                Icons.check,
+                color: colors.accent,
+                size: 16,
+              ),
           ],
         ),
       ),
