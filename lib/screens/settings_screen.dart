@@ -537,7 +537,7 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 32),
           Center(
             child: Text(
-              'Secure Browser v1.1.0',
+              'Movies Store v2026.12.24',
               style: TextStyle(color: colors.textHint, fontSize: 12),
             ),
           ),
