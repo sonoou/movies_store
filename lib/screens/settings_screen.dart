@@ -499,6 +499,15 @@ class SettingsScreen extends StatelessWidget {
             onChanged: (val) => settings.toggleJavaScript(val),
           ),
 
+          const SizedBox(height: 8),
+
+          // Secure DNS (DoH)
+          _SecureDnsSection(
+            colors: colors,
+            settings: settings,
+            segmentedStyle: _segmentedStyle(colors),
+          ),
+
           const SizedBox(height: 24),
           _buildSectionHeader(colors, 'RESET & DATA', Icons.cleaning_services),
           const SizedBox(height: 8),
@@ -862,6 +871,335 @@ class SettingsScreen extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _SecureDnsSection extends StatefulWidget {
+  final AppColors colors;
+  final BrowserSettings settings;
+  final ButtonStyle segmentedStyle;
+
+  const _SecureDnsSection({
+    required this.colors,
+    required this.settings,
+    required this.segmentedStyle,
+  });
+
+  @override
+  State<_SecureDnsSection> createState() => _SecureDnsSectionState();
+}
+
+class _SecureDnsSectionState extends State<_SecureDnsSection> {
+  late final TextEditingController _customUrlController;
+  String? _customUrlError;
+
+  @override
+  void initState() {
+    super.initState();
+    _customUrlController = TextEditingController(
+      text: widget.settings.secureDnsCustomUrl,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _SecureDnsSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final String stored = widget.settings.secureDnsCustomUrl;
+    if (_customUrlController.text.isEmpty && stored.isNotEmpty) {
+      _customUrlController.text = stored;
+    }
+  }
+
+  @override
+  void dispose() {
+    _customUrlController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitCustomUrl() async {
+    final String text = _customUrlController.text.trim();
+    if (!BrowserSettings.isValidDohUrl(text)) {
+      setState(() {
+        _customUrlError = 'Enter a valid https:// DNS URL';
+      });
+      return;
+    }
+    setState(() {
+      _customUrlError = null;
+    });
+    final bool saved = await widget.settings.setSecureDnsCustomUrl(text);
+    if (!mounted) return;
+    if (saved) {
+      FocusScope.of(context).unfocus();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Custom DNS provider saved',
+            style: TextStyle(color: widget.colors.text),
+          ),
+          backgroundColor: widget.colors.card,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = widget.colors;
+    final BrowserSettings settings = widget.settings;
+    final bool supported = settings.secureDnsSupported;
+    final bool canEdit = supported && settings.secureDnsEnabled;
+    final bool isCustom = settings.secureDnsProvider == 'CUSTOM';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.border, width: 1.0),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(
+            activeTrackColor: colors.accent,
+            activeThumbColor: colors.onAccent,
+            inactiveThumbColor: colors.textHint,
+            inactiveTrackColor: colors.border,
+            secondary: Icon(
+              Icons.dns_outlined,
+              color: supported ? colors.accent : colors.textHint,
+            ),
+            title: Text(
+              'Use secure DNS',
+              style: TextStyle(
+                color: supported ? colors.text : colors.textHint,
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
+              ),
+            ),
+            subtitle: Text(
+              supported
+                  ? 'Encrypt DNS queries using DNS-over-HTTPS (DoH).'
+                  : 'Secure DNS not supported. Please update Android System WebView.',
+              style: TextStyle(
+                color: supported ? colors.textSecondary : colors.error,
+                fontSize: 12,
+              ),
+            ),
+            value: supported && settings.secureDnsEnabled,
+            onChanged: supported
+                ? (bool val) => settings.setSecureDnsEnabled(val)
+                : null,
+          ),
+          Divider(color: colors.border, height: 1),
+          Opacity(
+            opacity: canEdit ? 1.0 : 0.45,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Select DNS provider',
+                          style: TextStyle(
+                            color: colors.text,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                      DropdownButton<String>(
+                        value: settings.secureDnsProvider,
+                        dropdownColor: colors.card,
+                        underline: const SizedBox(),
+                        isDense: true,
+                        style: TextStyle(
+                          color: colors.accent,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'CLOUDFLARE',
+                            child: Text('Cloudflare'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'GOOGLE',
+                            child: Text('Google'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'ADGUARD',
+                            child: Text('AdGuard'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'CUSTOM',
+                            child: Text('Custom'),
+                          ),
+                        ],
+                        onChanged: canEdit
+                            ? (String? val) {
+                                if (val != null) {
+                                  settings.setSecureDnsProvider(val);
+                                }
+                              }
+                            : null,
+                      ),
+                    ],
+                  ),
+                  if (!isCustom) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      settings.effectiveSecureDnsUrl,
+                      style: TextStyle(color: colors.textHint, fontSize: 11),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _customUrlController,
+                            enabled: canEdit,
+                            keyboardType: TextInputType.url,
+                            style: TextStyle(color: colors.text, fontSize: 13),
+                            decoration: InputDecoration(
+                              hintText: 'https://example.com/dns-query',
+                              hintStyle: TextStyle(color: colors.textHint, fontSize: 12),
+                              errorText: _customUrlError,
+                              filled: true,
+                              fillColor: colors.background,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide(color: colors.border),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide(color: colors.border),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide(color: colors.accent),
+                              ),
+                            ),
+                            onChanged: (String value) {
+                              final String trimmed = value.trim();
+                              setState(() {
+                                if (trimmed.isEmpty ||
+                                    BrowserSettings.isValidDohUrl(trimmed)) {
+                                  _customUrlError = null;
+                                } else {
+                                  _customUrlError =
+                                      'Enter a valid https:// DNS URL';
+                                }
+                              });
+                            },
+                            onSubmitted: canEdit ? (_) => _submitCustomUrl() : null,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: colors.accent,
+                            foregroundColor: colors.onAccent,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                          ),
+                          onPressed: canEdit ? _submitCustomUrl : null,
+                          child: const Text(
+                            'Apply',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Text(
+                        'Mode',
+                        style: TextStyle(
+                          color: colors.text,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const Spacer(),
+                      IgnorePointer(
+                        ignoring: !canEdit,
+                        child: SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment(
+                              value: 'AUTO',
+                              label: Text('Automatic', style: TextStyle(fontSize: 12)),
+                            ),
+                            ButtonSegment(
+                              value: 'STRICT',
+                              label: Text('Strict', style: TextStyle(fontSize: 12)),
+                            ),
+                          ],
+                          selected: {settings.secureDnsMode},
+                          onSelectionChanged: (Set<String> newSelection) {
+                            settings.setSecureDnsMode(newSelection.first);
+                          },
+                          style: widget.segmentedStyle,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    settings.secureDnsMode == 'STRICT'
+                        ? 'No fallback. Shows an error if DoH fails.'
+                        : 'Falls back to system DNS if DoH fails.',
+                    style: TextStyle(color: colors.textHint, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (supported &&
+              settings.secureDnsEnabled &&
+              settings.secureDnsError != null) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.error_outline, color: colors.error, size: 16),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      settings.secureDnsError!,
+                      style: TextStyle(color: colors.error, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

@@ -18,6 +18,7 @@ import '../theme/app_colors.dart';
 import '../utils/url_utils.dart';
 import '../widgets/custom_toolbar.dart';
 import '../widgets/bottom_status_bar.dart';
+import 'settings_screen.dart';
 
 class BrowserScreen extends StatefulWidget {
   const BrowserScreen({super.key});
@@ -46,6 +47,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   bool _isLoading = false;
   bool _isOffline = false;
   bool _hasLoadedInitialUrl = false;
+  int _lastSecureDnsRevision = 0;
+  String? _lastShownSecureDnsNotice;
   static const String _desktopUserAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
   static const String _mobileUserAgent =
@@ -1194,8 +1197,6 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       androidController.setUseWideViewPort(true);
       androidController.setTextZoom(100);
     }
-
-    _webViewController.loadRequest(Uri.parse(_currentUrl));
   }
 
   void _toggleBars(BrowserSettings settings) {
@@ -1239,10 +1240,18 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       _currentUrl = sanitizedUrl;
     });
 
+    if (settings.isSecureDnsBlocked) {
+      return;
+    }
+
     _webViewController.loadRequest(Uri.parse(sanitizedUrl));
   }
 
   void _reloadPage() {
+    final settings = Provider.of<BrowserSettings>(context, listen: false);
+    if (settings.isSecureDnsBlocked) {
+      return;
+    }
     _webViewController.reload();
   }
 
@@ -1357,10 +1366,54 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
 
     if (settings.isInitialized && !_hasLoadedInitialUrl) {
       _hasLoadedInitialUrl = true;
-      if (settings.homepageUrl.isNotEmpty && settings.homepageUrl != _currentUrl) {
+      _lastSecureDnsRevision = settings.secureDnsRevision;
+      if (settings.homepageUrl.isNotEmpty) {
         _currentUrl = settings.homepageUrl;
+      }
+      if (!settings.isSecureDnsBlocked) {
         _webViewController.loadRequest(Uri.parse(_currentUrl));
       }
+    } else if (settings.isInitialized &&
+        _lastSecureDnsRevision != settings.secureDnsRevision) {
+      _lastSecureDnsRevision = settings.secureDnsRevision;
+      if (!settings.isSecureDnsBlocked) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            if (_currentUrl.isNotEmpty && _currentUrl != 'about:blank') {
+              _webViewController.loadRequest(Uri.parse(_currentUrl));
+            } else {
+              _webViewController.reload();
+            }
+          }
+        });
+      }
+    }
+
+    final String? autoDnsNotice =
+        (settings.isInitialized &&
+                settings.secureDnsEnabled &&
+                !settings.isSecureDnsBlocked &&
+                settings.secureDnsError != null)
+            ? settings.secureDnsError
+            : null;
+    if (autoDnsNotice != null && autoDnsNotice != _lastShownSecureDnsNotice) {
+      _lastShownSecureDnsNotice = autoDnsNotice;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final AppColors noticeColors = context.colors;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              autoDnsNotice,
+              style: TextStyle(color: noticeColors.text),
+            ),
+            backgroundColor: noticeColors.card,
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      });
+    } else if (autoDnsNotice == null) {
+      _lastShownSecureDnsNotice = null;
     }
 
     _webViewController.setJavaScriptMode(
@@ -1410,7 +1463,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                     Expanded(
                       child: _isOffline
                           ? _buildOfflineScreen(context)
-                          : WebViewWidget(controller: _webViewController),
+                          : (settings.isSecureDnsBlocked
+                              ? _buildSecureDnsErrorScreen(context, settings)
+                              : WebViewWidget(controller: _webViewController)),
                     ),
 
                     // Dynamic Spacer for Bottom Bar (40dp height)
@@ -2215,6 +2270,86 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
               },
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSecureDnsErrorScreen(
+    BuildContext context,
+    BrowserSettings settings,
+  ) {
+    final AppColors colors = context.colors;
+    return Container(
+      color: colors.background,
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.dns_outlined,
+              size: 72,
+              color: colors.error,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Secure DNS Unavailable',
+              style: TextStyle(
+                color: colors.text,
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              settings.secureDnsError ??
+                  'Secure DNS proxy could not start in Strict mode.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.textSecondary, fontSize: 14),
+            ),
+            const SizedBox(height: 24),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              alignment: WrapAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: () => settings.retrySecureDns(),
+                  icon: Icon(Icons.refresh, color: colors.onAccent),
+                  label: Text('Retry', style: TextStyle(color: colors.onAccent)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: colors.accent,
+                    foregroundColor: colors.onAccent,
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const SettingsScreen(),
+                      ),
+                    );
+                  },
+                  icon: Icon(Icons.settings, color: colors.accent),
+                  label: Text('Open Settings', style: TextStyle(color: colors.accent)),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: colors.accent),
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

@@ -53,6 +53,26 @@ class BrowserSettings extends ChangeNotifier {
   static const String _keyVolumeBoost = 'volume_boost';
   static const String _keyDesktopMode = 'desktop_mode';
   static const String _keyDomainVisitCounts = 'domain_visit_counts';
+  static const String _keySecureDnsEnabled = 'secure_dns_enabled';
+  static const String _keySecureDnsProvider = 'secure_dns_provider';
+  static const String _keySecureDnsCustomUrl = 'secure_dns_custom_url';
+  static const String _keySecureDnsMode = 'secure_dns_mode';
+
+  static const Map<String, String> secureDnsProviderUrls = {
+    'CLOUDFLARE': 'https://cloudflare-dns.com/dns-query',
+    'GOOGLE': 'https://dns.google/dns-query',
+    'ADGUARD': 'https://dns.adguard-dns.com/dns-query',
+  };
+
+  static bool isValidDohUrl(String rawUrl) {
+    final String trimmed = rawUrl.trim();
+    if (trimmed.isEmpty || trimmed.contains(RegExp(r'\s'))) return false;
+    final Uri? uri = Uri.tryParse(trimmed);
+    if (uri == null) return false;
+    return uri.scheme.toLowerCase() == 'https' &&
+        uri.hasAuthority &&
+        uri.host.trim().isNotEmpty;
+  }
 
   Map<String, int> _domainVisitCounts = {};
 
@@ -81,6 +101,17 @@ class BrowserSettings extends ChangeNotifier {
   String _volumeControlMode = 'SLIDER';
   String _menuControlMode = 'NORMAL';
   int _volumeBoost = 100;
+
+  // Secure DNS (DoH) State
+  bool _secureDnsEnabled = false;
+  String _secureDnsProvider = 'CLOUDFLARE';
+  String _secureDnsCustomUrl = '';
+  String _secureDnsMode = 'AUTO';
+  bool _secureDnsSupported = true;
+  bool _secureDnsActive = false;
+  String? _secureDnsError;
+  int _secureDnsRevision = 0;
+  int _secureDnsRequestSeq = 0;
 
   // Kill App / Sleep Timer State
   Timer? _killAppTimer;
@@ -132,6 +163,26 @@ class BrowserSettings extends ChangeNotifier {
   String get volumeControlMode => _volumeControlMode;
   String get menuControlMode => _menuControlMode;
   int get volumeBoost => _volumeBoost;
+  bool get secureDnsEnabled => _secureDnsEnabled;
+  String get secureDnsProvider => _secureDnsProvider;
+  String get secureDnsCustomUrl => _secureDnsCustomUrl;
+  String get secureDnsMode => _secureDnsMode;
+  bool get secureDnsSupported => _secureDnsSupported;
+  bool get secureDnsActive => _secureDnsActive;
+  String? get secureDnsError => _secureDnsError;
+  int get secureDnsRevision => _secureDnsRevision;
+  bool get isSecureDnsBlocked =>
+      _secureDnsEnabled &&
+      _secureDnsMode == 'STRICT' &&
+      _secureDnsSupported &&
+      !_secureDnsActive;
+  String get effectiveSecureDnsUrl {
+    if (_secureDnsProvider == 'CUSTOM') {
+      return _secureDnsCustomUrl.trim();
+    }
+    return secureDnsProviderUrls[_secureDnsProvider] ??
+        secureDnsProviderUrls['CLOUDFLARE']!;
+  }
 
   // Kill App Timer Getters
   bool get isKillTimerActive => _killAppRemainingSeconds > 0;
@@ -212,6 +263,18 @@ class BrowserSettings extends ChangeNotifier {
           (savedMenuMode == 'BRIGHTNESS') ? 'BRIGHTNESS' : 'NORMAL';
       _volumeBoost = prefs.getInt(_keyVolumeBoost) ?? 100;
 
+      _secureDnsEnabled = prefs.getBool(_keySecureDnsEnabled) ?? false;
+      final String? savedDnsProvider = prefs.getString(_keySecureDnsProvider);
+      _secureDnsProvider = (savedDnsProvider == 'CLOUDFLARE' ||
+              savedDnsProvider == 'GOOGLE' ||
+              savedDnsProvider == 'ADGUARD' ||
+              savedDnsProvider == 'CUSTOM')
+          ? savedDnsProvider!
+          : 'CLOUDFLARE';
+      _secureDnsCustomUrl = prefs.getString(_keySecureDnsCustomUrl) ?? '';
+      final String? savedDnsMode = prefs.getString(_keySecureDnsMode);
+      _secureDnsMode = (savedDnsMode == 'STRICT') ? 'STRICT' : 'AUTO';
+
       final countsStr = prefs.getString(_keyDomainVisitCounts);
       if (countsStr != null && countsStr.isNotEmpty) {
         try {
@@ -232,6 +295,17 @@ class BrowserSettings extends ChangeNotifier {
       await NativeAdblockBridge.setPopupPolicy(_popupPolicy);
       await NativeAdblockBridge.setRefreshRate(_fpsOption);
       await syncStatsFromNative();
+
+      // Check WebView proxy-override support and enable Secure DNS BEFORE initial page load
+      _secureDnsSupported = (!kIsWeb && Platform.isAndroid)
+          ? await NativeAdblockBridge.isSecureDnsSupported()
+          : false;
+      if (_secureDnsEnabled && _secureDnsSupported) {
+        await _applySecureDnsInternal(isUpdate: false, bumpRevision: false);
+      } else {
+        _secureDnsActive = false;
+        _secureDnsError = null;
+      }
 
       _isInitialized = true;
       notifyListeners();
@@ -563,6 +637,148 @@ class BrowserSettings extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyDesktopMode, enabled);
+  }
+
+  Future<void> setSecureDnsEnabled(bool enabled) async {
+    if (enabled && !_secureDnsSupported) {
+      return;
+    }
+    _secureDnsEnabled = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keySecureDnsEnabled, enabled);
+
+    if (!enabled) {
+      final int seq = ++_secureDnsRequestSeq;
+      _secureDnsActive = false;
+      _secureDnsError = null;
+      notifyListeners();
+      await NativeAdblockBridge.disableSecureDns();
+      if (seq != _secureDnsRequestSeq) return;
+      _secureDnsRevision++;
+      notifyListeners();
+      return;
+    }
+
+    await _applySecureDnsInternal(isUpdate: true, bumpRevision: true);
+    notifyListeners();
+  }
+
+  Future<void> setSecureDnsProvider(String provider) async {
+    final String validated = (provider == 'CLOUDFLARE' ||
+            provider == 'GOOGLE' ||
+            provider == 'ADGUARD' ||
+            provider == 'CUSTOM')
+        ? provider
+        : 'CLOUDFLARE';
+    _secureDnsProvider = validated;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keySecureDnsProvider, validated);
+
+    if (_secureDnsEnabled && _secureDnsSupported) {
+      await _applySecureDnsInternal(isUpdate: true, bumpRevision: true);
+    }
+    notifyListeners();
+  }
+
+  Future<bool> setSecureDnsCustomUrl(String rawUrl) async {
+    final String trimmed = rawUrl.trim();
+    if (!isValidDohUrl(trimmed)) {
+      return false;
+    }
+    _secureDnsCustomUrl = trimmed;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keySecureDnsCustomUrl, trimmed);
+
+    if (_secureDnsEnabled &&
+        _secureDnsSupported &&
+        _secureDnsProvider == 'CUSTOM') {
+      await _applySecureDnsInternal(isUpdate: true, bumpRevision: true);
+    }
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> setSecureDnsMode(String mode) async {
+    final String validated = (mode == 'STRICT') ? 'STRICT' : 'AUTO';
+    _secureDnsMode = validated;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keySecureDnsMode, validated);
+
+    if (_secureDnsEnabled && _secureDnsSupported) {
+      await _applySecureDnsInternal(isUpdate: true, bumpRevision: true);
+    }
+    notifyListeners();
+  }
+
+  Future<void> retrySecureDns() async {
+    if (!_secureDnsEnabled) return;
+    _secureDnsSupported = (!kIsWeb && Platform.isAndroid)
+        ? await NativeAdblockBridge.isSecureDnsSupported()
+        : false;
+    if (_secureDnsSupported) {
+      await _applySecureDnsInternal(isUpdate: true, bumpRevision: true);
+    } else {
+      _secureDnsActive = false;
+      _secureDnsError = null;
+    }
+    notifyListeners();
+  }
+
+  Future<void> _applySecureDnsInternal({
+    required bool isUpdate,
+    required bool bumpRevision,
+  }) async {
+    final int seq = ++_secureDnsRequestSeq;
+    final String targetUrl = effectiveSecureDnsUrl;
+    final bool isStrict = _secureDnsMode == 'STRICT';
+
+    if (!isValidDohUrl(targetUrl)) {
+      await NativeAdblockBridge.disableSecureDns();
+      if (seq != _secureDnsRequestSeq) return;
+      _secureDnsActive = false;
+      _secureDnsError = isStrict
+          ? 'Enter a valid https:// DNS URL in Settings.'
+          : 'Custom DNS URL is empty or invalid. Browsing with system DNS.';
+      if (bumpRevision) {
+        _secureDnsRevision++;
+      }
+      return;
+    }
+
+    final Map<String, dynamic> response = isUpdate
+        ? await NativeAdblockBridge.updateSecureDns(
+            url: targetUrl,
+            strict: isStrict,
+          )
+        : await NativeAdblockBridge.enableSecureDns(
+            url: targetUrl,
+            strict: isStrict,
+          );
+    if (seq != _secureDnsRequestSeq) return;
+
+    final bool supported = (response['supported'] as bool?) ?? true;
+    final bool ok = (response['ok'] as bool?) ?? false;
+    _secureDnsSupported = supported;
+
+    if (!supported) {
+      _secureDnsActive = false;
+      _secureDnsError = null;
+      return;
+    }
+
+    if (ok) {
+      _secureDnsActive = true;
+      _secureDnsError = null;
+    } else {
+      _secureDnsActive = false;
+      _secureDnsError = isStrict
+          ? 'Secure DNS proxy could not start. Pages are blocked in Strict mode.'
+          : 'Secure DNS proxy could not start. Browsing normally with system DNS.';
+    }
+
+    if (bumpRevision) {
+      _secureDnsRevision++;
+    }
   }
 
   bool isAdAllowedForSite(String domain) {

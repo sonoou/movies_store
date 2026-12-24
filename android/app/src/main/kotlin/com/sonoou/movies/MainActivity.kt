@@ -17,9 +17,15 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 import com.sonoou.movies.adblock.*
 
@@ -50,6 +56,10 @@ class MainActivity : FlutterActivity() {
     private var displayListener: DisplayManager.DisplayListener? = null
     private var lastDisplayRotation = -1
     private var immersiveActive = true
+    private val secureDnsProxy by lazy { SecureDnsProxy(applicationContext) }
+    private val secureDnsExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "SecureDnsControl").apply { isDaemon = true }
+    }
     private val devicePolicyManager by lazy {
         getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
     }
@@ -220,6 +230,25 @@ class MainActivity : FlutterActivity() {
                     result.success(getCurrentDisplayRotation())
                 }
 
+                "isSecureDnsSupported" -> {
+                    val supported = try {
+                        WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    result.success(supported)
+                }
+
+                "enableSecureDns", "updateSecureDns" -> {
+                    val url = call.argument<String>("url")?.trim() ?: ""
+                    val strict = call.argument<Boolean>("strict") ?: false
+                    applySecureDns(url, strict, result)
+                }
+
+                "disableSecureDns" -> {
+                    disableSecureDns(result)
+                }
+
                 else -> {
                     result.notImplemented()
                 }
@@ -247,6 +276,146 @@ class MainActivity : FlutterActivity() {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+        }
+    }
+
+    private fun applySecureDns(url: String, strict: Boolean, result: MethodChannel.Result) {
+        val supported = try {
+            WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
+        } catch (_: Exception) {
+            false
+        }
+        if (!supported) {
+            result.success(
+                mapOf(
+                    "ok" to false,
+                    "supported" to false,
+                    "port" to -1,
+                    "error" to "UNSUPPORTED"
+                )
+            )
+            return
+        }
+
+        if (!SecureDnsProxy.isValidDohUrl(url)) {
+            result.success(
+                mapOf(
+                    "ok" to false,
+                    "supported" to true,
+                    "port" to -1,
+                    "error" to "INVALID_URL"
+                )
+            )
+            return
+        }
+
+        val replied = AtomicBoolean(false)
+        fun replyOnce(payload: Map<String, Any>) {
+            if (replied.compareAndSet(false, true)) {
+                runOnUiThread {
+                    result.success(payload)
+                }
+            }
+        }
+
+        secureDnsExecutor.execute {
+            val port = secureDnsProxy.startOrReconfigure(url, strict)
+            if (port <= 0) {
+                runOnUiThread {
+                    try {
+                        ProxyController.getInstance().clearProxyOverride(
+                            Executor { command -> runOnUiThread(command) },
+                            Runnable {
+                                replyOnce(
+                                    mapOf(
+                                        "ok" to false,
+                                        "supported" to true,
+                                        "port" to -1,
+                                        "error" to "PROXY_START_FAILED"
+                                    )
+                                )
+                            }
+                        )
+                    } catch (_: Exception) {
+                        replyOnce(
+                            mapOf(
+                                "ok" to false,
+                                "supported" to true,
+                                "port" to -1,
+                                "error" to "PROXY_START_FAILED"
+                            )
+                        )
+                    }
+                }
+                return@execute
+            }
+
+            runOnUiThread {
+                try {
+                    val proxyConfig = ProxyConfig.Builder()
+                        .addProxyRule("http://127.0.0.1:$port")
+                        .build()
+                    ProxyController.getInstance().setProxyOverride(
+                        proxyConfig,
+                        Executor { command -> runOnUiThread(command) },
+                        Runnable {
+                            replyOnce(
+                                mapOf(
+                                    "ok" to true,
+                                    "supported" to true,
+                                    "port" to port,
+                                    "error" to ""
+                                )
+                            )
+                        }
+                    )
+                } catch (_: Exception) {
+                    secureDnsExecutor.execute { secureDnsProxy.stop() }
+                    replyOnce(
+                        mapOf(
+                            "ok" to false,
+                            "supported" to true,
+                            "port" to -1,
+                            "error" to "PROXY_OVERRIDE_FAILED"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun disableSecureDns(result: MethodChannel.Result) {
+        val replied = AtomicBoolean(false)
+        fun finishStopAndReply() {
+            secureDnsExecutor.execute {
+                secureDnsProxy.stop()
+                if (replied.compareAndSet(false, true)) {
+                    runOnUiThread {
+                        result.success(true)
+                    }
+                }
+            }
+        }
+
+        val supported = try {
+            WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
+        } catch (_: Exception) {
+            false
+        }
+
+        if (supported) {
+            runOnUiThread {
+                try {
+                    ProxyController.getInstance().clearProxyOverride(
+                        Executor { command -> runOnUiThread(command) },
+                        Runnable { finishStopAndReply() }
+                    )
+                } catch (_: Exception) {
+                    finishStopAndReply()
+                }
+            }
+        } else {
+            finishStopAndReply()
         }
     }
 
@@ -466,6 +635,10 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        try {
+            secureDnsProxy.stop()
+            secureDnsExecutor.shutdownNow()
+        } catch (_: Exception) {}
         try {
             displayListener?.let { listener ->
                 displayManager?.unregisterDisplayListener(listener)

@@ -141,4 +141,68 @@ class NativeAdblockBridge {
     } catch (_) {}
     return 0.5;
   }
+
+  /// Returns true if Android System WebView supports ProxyController.setProxyOverride
+  static Future<bool> isSecureDnsSupported() async {
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('isSecureDnsSupported');
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Starts the local DoH proxy and applies it via ProxyController.setProxyOverride
+  static Future<Map<String, dynamic>> enableSecureDns({
+    required String url,
+    required bool strict,
+  }) async {
+    try {
+      final Map<dynamic, dynamic>? result = await _channel.invokeMethod(
+        'enableSecureDns',
+        {'url': url, 'strict': strict},
+      );
+      if (result != null) {
+        return {
+          'ok': (result['ok'] as bool?) ?? false,
+          'supported': (result['supported'] as bool?) ?? false,
+          'port': (result['port'] as int?) ?? -1,
+          'error': (result['error'] as String?) ?? '',
+        };
+      }
+    } catch (_) {}
+    return {'ok': false, 'supported': true, 'port': -1, 'error': 'CHANNEL_ERROR'};
+  }
+
+  /// Updates the active DoH provider/mode, clears DNS cache, and closes old connections
+  static Future<Map<String, dynamic>> updateSecureDns({
+    required String url,
+    required bool strict,
+  }) async {
+    try {
+      final Map<dynamic, dynamic>? result = await _channel.invokeMethod(
+        'updateSecureDns',
+        {'url': url, 'strict': strict},
+      );
+      if (result != null) {
+        return {
+          'ok': (result['ok'] as bool?) ?? false,
+          'supported': (result['supported'] as bool?) ?? false,
+          'port': (result['port'] as int?) ?? -1,
+          'error': (result['error'] as String?) ?? '',
+        };
+      }
+    } catch (_) {}
+    return {'ok': false, 'supported': true, 'port': -1, 'error': 'CHANNEL_ERROR'};
+  }
+
+  /// Clears WebView proxy override and stops the local DoH proxy
+  static Future<bool> disableSecureDns() async {
+    try {
+      final bool? result = await _channel.invokeMethod<bool>('disableSecureDns');
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }
