@@ -47,6 +47,13 @@ app.*.map.json
 # Flutter local & ephemeral files
 **/android/local.properties
 **/android/key.properties
+
+# Android signing & keystore files (never commit or push)
+key.properties
+*.jks
+*.keystore
+*.p12
+*.pepk
 **/ios/Flutter/Generated.xcconfig
 **/ios/Flutter/flutter_export_environment.sh
 **/ios/Flutter/App.framework
